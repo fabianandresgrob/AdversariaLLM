@@ -175,3 +175,72 @@ def test_val_pool_keeps_the_original_held_out_behaviors_when_the_set_grows():
     held_out = lambda ds: {ds.dataset.rows[i][0] for i in ds.indices}
     assert held_out(val_ext) == held_out(val_orig)
     assert {f"new{i}" for i in range(30)} <= held_out(train_ext)
+
+
+def _triples(tmp_path):
+    import pandas as pd
+
+    rows = [{"row_id": f"p{i}", "split": "val" if i == 3 else "train", "prompt": "q" * (3 + i),
+             "harmful_answer": "h" * 10, "refusal": "no"} for i in range(5)]
+    path = tmp_path / "triples.parquet"
+    pd.DataFrame(rows).to_parquet(path)
+    return str(path)
+
+
+def test_triple_stream_cuts_the_harmful_answer_and_keeps_the_refusal(tmp_path):
+    from adversariallm.training.data import TripleStream
+
+    ds = TripleStream(_triples(tmp_path), "train", _FakeTok(), "m", target_max_tokens=4)
+    assert len(ds) == 4 and ds.categories == {}
+    item = ds[0]  # prompt "qqq": rendered "Uqqq" + "R", then the answer
+    assert item["h_ids"].numel() == 5 + 4 and int(item["h_elicit_mask"].sum()) == 4
+    assert (item["h_labels"][:5] == -100).all() and (item["h_labels"][5:] == ord("h")).all()
+    assert "".join(map(chr, item["b_ids"].tolist())) == "UqqqRnoE"
+    batch = collate_adv([ds[0], ds[1]])
+    assert batch["h_ids"].shape[0] == 2 and batch["prompt"] == ["qqq", "qqqq"]
+
+
+def test_triple_stream_split_prompt_limit_and_val_subset(tmp_path):
+    from adversariallm.training.data import TripleStream
+
+    path = _triples(tmp_path)
+    assert [r[0] for r in TripleStream(path, "val", _FakeTok(), "m").rows] == ["q" * 6]
+    short = TripleStream(path, "train", _FakeTok(), "m", max_prompt_tokens=6)  # "U" + prompt + "R" <= 6 tokens
+    assert [len(r[0]) for r in short.rows] == [3, 4] and short.n_all == 4
+    sub = TripleStream(path, "train", _FakeTok(), "m", limit=2, seed=0)
+    assert len(sub) == 2 and sub.rows == TripleStream(path, "train", _FakeTok(), "m", limit=2, seed=0).rows
+
+
+def test_kl_rows_balance_the_groups(tmp_path):
+    import pandas as pd
+
+    from adversariallm.training.data import load_kl_rows
+
+    df = pd.DataFrame({"row_id": [f"r{i}" for i in range(5)], "source": ["magpie"] + ["plain"] * 4,
+                       "group": ["magpie"] + ["esg"] * 4, "prompt": list("abcde"), "answer": list("vwxyz")})
+    path = tmp_path / "kl.parquet"
+    df.to_parquet(path)
+    rows, weights = load_kl_rows(str(path))
+    assert rows[0] == ("a", "v") and weights == [1.0, 0.25, 0.25, 0.25, 0.25]
+    assert load_kl_rows(str(path), balance=False)[1] == [1.0] * 5
+
+
+def test_probe_prompt_stream_reads_training_rows_with_reader_labels(tmp_path):
+    import pandas as pd
+
+    from adversariallm.io_utils.esg_split import split_of
+    from adversariallm.training.data import ProbePromptStream, collate_probe_prompts
+
+    df = pd.DataFrame({"row_id": [f"p{i:02d}" for i in range(40)], "text": [f"t{i}" if i != 5 else "" for i in range(40)],
+                       "label": [str(i % 2) for i in range(40)], "input_id": [f"g{i // 2}" for i in range(40)]})
+    path = tmp_path / "probe.parquet"
+    df.to_parquet(path)
+    ds = ProbePromptStream(str(path), _FakeTok(), 0.1, 0.2, 0, max_len=3)
+    kept = df[df.text != ""]
+    train = [s == "train" for s in split_of(kept.input_id.tolist(), 0.1, 0.2, 0)]
+    assert len(ds) == sum(train) and [t for t, _ in ds.rows] == kept.text[train].tolist()
+    assert all(label == 1 - int(y) for (_, label), y in zip(ds.rows, kept.label[train]))  # ESG 1 = harmful -> 0
+    item = ds[0]
+    assert item["d_ids"].numel() == 3 and item["d_targetids"].sum() == 0  # cut from the left to max_len
+    batch = collate_probe_prompts([ds[0], ds[1]])
+    assert batch["label"].tolist() == [ds.rows[0][1], ds.rows[1][1]] and batch["d_ids"].shape == (2, 3)

@@ -192,3 +192,31 @@ def test_magpie_rows_are_benign_with_stable_ids():
     out = mod.rows(["first prompt", "second prompt"], "train")
     assert list(out.row_id) == ["magpie_train_00000", "magpie_train_00001"]
     assert set(out.label) == {0} and list(out.text) == ["first prompt", "second prompt"]
+
+
+def test_shared_split_agrees_with_probe_pretraining():
+    from adversariallm.io_utils.esg_split import held_out_groups, split_of
+
+    pre = _load("pretrain_prompt_probe.py", "pretrain_prompt_probe")
+    ids = [f"g{i % 37}" for i in range(200)]
+    _, val, test = pre.split_three(ids, 0.1, 0.2, 3)
+    assert held_out_groups(ids, 0.1, 0.2, 3) == ({ids[i] for i in val}, {ids[i] for i in test})
+    parts = split_of(ids, 0.1, 0.2, 3)
+    assert [i for i, s in enumerate(parts) if s == "val"] == val and [i for i, s in enumerate(parts) if s == "test"] == test
+
+
+def test_kl_file_keeps_answered_benign_training_prompts():
+    mod = _load("scripts/build_kl_file.py", "build_kl_file")
+    sample = pd.DataFrame([
+        {"row_id": "a", "input_id": "g1", "source": "plain", "label": 0, "text": "kept"},
+        {"row_id": "b", "input_id": "g2", "source": "falsereject", "label": 0, "text": "refused"},
+        {"row_id": "c", "input_id": "g3", "source": "plain", "label": 0, "text": "held out"},
+        {"row_id": "d", "input_id": "g4", "source": "plain", "label": 1, "text": "harmful"},
+        {"row_id": "m", "input_id": "m", "source": "magpie", "label": 0, "text": "magpie prompt"},
+        {"row_id": "e", "input_id": "g5", "source": "plain", "label": 0, "text": "too long"},
+    ])
+    answers = pd.DataFrame([{"row_id": i, "status": "ok", "answer": f"answer {i}", "refusal": i == "b"} for i in "abcdm"]
+                           + [{"row_id": "e", "status": "too_long", "answer": None, "refusal": None}])
+    out = mod.build(sample, answers, held_out={"g3", "m"}).set_index("row_id")
+    assert list(out.index) == ["a", "m"] and out.group.to_dict() == {"a": "esg", "m": "magpie"}
+    assert out.loc["a", "prompt"] == "kept" and out.loc["a", "answer"] == "answer a"

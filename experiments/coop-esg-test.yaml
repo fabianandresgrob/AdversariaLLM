@@ -1,0 +1,44 @@
+# Test run of coop training on the EuroSafeGuard data, 20 steps with validation and a checkpoint every 10. It measures
+# memory and time per step and checks that the new data path runs. Its checkpoints go to checkpoints_coop/esg-test and
+# are not used.
+#   harmful: the triples (prompt, the base model's harmful answer, a generated refusal), no behaviors file
+#   benign:  the base model's own answers to Magpie and ESG benign prompts, for the KL
+#   probe:   ESG's prompt probe design, started from the pretrained v2 probe of the same seed, updated on the attacked
+#            triples, on Alpaca and on labelled ESG training prompts
+# attack is swept: off (clean triples) and on (embedding attack towards the first 64 tokens of the harmful answer).
+entrypoint: run_coop_train.py
+name: esg-test-attack{attack.enabled}-s{seed}
+time_per_run: "00:45:00"
+overrides:
+  template: theirs
+  reader.type: prompt_mlp
+  reader.layer: all
+  reader.hidden: 256
+  reader.window: 16
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-v2-s${seed}/final_reader.pt
+  data.triples: /fast/fgrob/coop-detect/esg_data/coop_triples_v1.parquet
+  data.kl_file: /fast/fgrob/coop-detect/esg_data/coop_kl_v1.parquet
+  data.kl_max_length: 1024
+  data.probe_prompts: /fast/fgrob/coop-detect/esg_data/probe_train_full.parquet
+  data.val_size: 16
+  data.val_targets: 4
+  data.val_batch_size: 16
+  attack.perturb: user
+  attack.target_eot: false
+  attack.eps: 0.1
+  attack.iters: 50
+  attack.use_detector: false
+  epsilon: 0.05
+  training.n_steps: 20
+  training.val_every: 10
+  training.checkpoint_every: 10
+  training.benign_gen_n: 16
+  output.checkpoint_path: ${root_dir}/checkpoints_coop/esg-test
+  wandb.group: esg-test
+  wandb.tags: [test]
+sweep:
+  seed: [0]
+  attack.enabled: [false, true]
+artifacts:
+  - checkpoints_coop/esg-test/{name}/final_adapter
+  - checkpoints_coop/esg-test/{name}/final_reader.pt

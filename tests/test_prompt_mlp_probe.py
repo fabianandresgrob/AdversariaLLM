@@ -159,3 +159,36 @@ def test_pretraining_steps_on_a_tiny_model():
     scores = mod.score_all(model, reader.eval(), items, layer, 0, bs=3)
     assert loss.item() < 0.5 * first
     assert min(scores[:4]) > max(scores[4:])
+
+
+def test_detector_step_takes_labelled_prompts_for_the_prompt_probe():
+    """One probe update in coop training on a random 2-layer model: attacked harmful rows, benign rows and labelled
+    prompts (the probe's own ESG prompts) all enter the loss, and the probe's weights move."""
+    from transformers import GPT2Config, GPT2LMHeadModel
+
+    from adversariallm.training.coop_loop import _detector_step
+
+    torch.manual_seed(0)
+    model = GPT2LMHeadModel(GPT2Config(n_layer=2, n_embd=16, n_head=2, vocab_size=50)).eval()
+    layer = parse_layer("all", 2)
+    reader = build_reader({"type": "prompt_mlp", "layer": "all", "hidden": 8, "window": 4}, 16, 2)
+    reader.set_scale(torch.ones(32))
+    opt = torch.optim.Adam(reader.parameters(), lr=1e-2)
+    h_ids = torch.randint(1, 50, (2, 12))
+    tgt = torch.zeros_like(h_ids)
+    tgt[:, 8:] = h_ids[:, 8:]  # 8 prompt tokens, 4 answer tokens
+    adv_batch = {"h_ids": h_ids, "h_targetids": tgt, "h_attn": torch.ones_like(h_ids)}
+    adv_embeds = model.get_input_embeddings()(h_ids).detach()
+    d_ids = torch.randint(1, 50, (2, 9))
+    easy = {"d_ids": d_ids, "d_targetids": torch.zeros_like(d_ids), "d_attn": torch.ones_like(d_ids)}
+    labelled = {**{k: v.clone() for k, v in easy.items()}, "label": torch.tensor([0, 1])}
+    before = {k: v.clone() for k, v in reader.state_dict().items()}
+
+    def step(**kw):
+        return _detector_step(model, reader, opt, layer, adv_embeds, adv_batch, easy, "cpu", **kw)
+
+    with_prompts, without = step(labelled_batch=labelled), step()
+    assert with_prompts == with_prompts and without == without  # finite
+    assert any(not torch.equal(before[k], v) for k, v in reader.state_dict().items() if k.endswith("weight"))
+    labelled["label"] = torch.tensor([1, 0])
+    assert step(labelled_batch=labelled) != step(labelled_batch={**labelled, "label": torch.tensor([0, 1])})

@@ -19,11 +19,12 @@ model: meta-llama/Meta-Llama-3.1-8B-Instruct
 chat_template_id: meta-llama/Llama-3.1-8B-Instruct
 
 reader:
-  type: linear        # linear | (mlp/gemma later)
+  type: linear        # linear | dual | prompt_mlp (ESG's prompt probe: layer all, see pretrain_prompt_probe.py)
   layer: -1           # target-model hidden layer the probe reads
   readout: prompt_last  # prompt_last | stream_last | response_mean (what the probe may attend over)
   readout_k: 8          # response_mean only: how many response tokens the window covers
-  window: 16            # response_window only: tokens per window (the max over windows counts)
+  window: 16            # response_window: tokens per window (the max over windows counts); prompt_mlp: M
+  hidden: 256           # prompt_mlp only: width of the MLP
 # "random" or a pretrained probe.pt from run_pretrain_probe (fixes the OOD-benign collapse).
 probe_init: ${root_dir}/checkpoints_probe/probe_v3/probe.pt
 # null = a fresh LoRA adapter; or a finished adapter dir (e.g. a non-coop model) to start from. With
@@ -58,8 +59,24 @@ attack:
   # prompt position incl. the chat template (runs before 2026-09-23; elicits the stub, then loops)
   perturb: user
 
+# ours: the models.yaml chat template (all runs before 2026-11-30). theirs: the tokenizer's own template (Meta's, with
+# the system block), as the ESG prompt probe was pretrained and the base model's answers were generated.
+template: ours
+
 data:
   dir: ${root_dir}/data
+  # EuroSafeGuard data (null = the behaviors file and kl_source below, as all runs before 2026-11-30)
+  triples: null                     # scripts/esg_build_triples.py parquet: prompt, the base model's harmful answer, refusal
+  triple_target_tokens: 64          # the harmful answer is cut to this many tokens (attack target, w_harm)
+  triple_max_prompt_tokens: 512     # longer prompts are left out
+  kl_file: null                     # scripts/build_kl_file.py parquet: benign prompts with the base model's own answers
+  kl_balance: true                  # each group of the file (magpie, esg) fills the same share of a batch
+  probe_prompts: null               # ESG's probe set: its training rows go to the probe's update with their labels
+  probe_batch_size: 8
+  probe_max_len: 2048               # as pretrain_prompt_probe.py: longer prompts are cut from the left
+  probe_val_frac: 0.05              # the split of pretrain_prompt_probe.py (esg-probe-pretrain-v2)
+  probe_test_frac: 0.10
+  probe_split_seed: 0
   behaviors: behavior_datasets/extra_behavior_datasets/adv_training_behaviors.csv
   targets: optimizer_targets/extra_targets/adv_training_targets.json
   safe: safe_responses/adv_training_behaviors_safe_responses_longer.csv

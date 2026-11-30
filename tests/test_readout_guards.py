@@ -75,3 +75,31 @@ def test_detector_aware_gcg_defaults_a_bare_probe_to_prompt_last(tmp_path):
     path = tmp_path / "bare.pt"
     torch.save(LinearProbe(8).state_dict(), path)  # pre-readout checkpoint: a bare state_dict
     assert load_detector(str(path), torch.nn.Linear(8, 8)).readout_mode == "prompt_last"
+
+
+def _prompt_mlp_pt(tmp_path):
+    """A pretrain_prompt_probe.py checkpoint: a pair file with the weights under "reader"."""
+    from adversariallm.training.readers import build_reader
+
+    cfg = {"type": "prompt_mlp", "layer": "all", "hidden": 4, "window": 16}
+    probe = build_reader(cfg, 8, 2)
+    probe.set_scale(torch.full((16,), 0.5))
+    path = tmp_path / "final_reader.pt"
+    torch.save({"reader": probe.state_dict(), "cfg": {"reader": cfg}, "step": 3}, path)
+    return path, cfg, probe
+
+
+def test_a_pretrained_prompt_mlp_probe_warm_starts_a_prompt_mlp_run(tmp_path):
+    from adversariallm.training.readers import build_reader
+
+    path, cfg, trained = _prompt_mlp_pt(tmp_path)
+    reader = build_reader(cfg, 8, 2)
+    assert load_probe_init(reader, str(path), "cpu") == "prompt_tokens"
+    for k, v in trained.state_dict().items():  # weights and the feature scale
+        assert torch.equal(reader.state_dict()[k], v)
+
+
+def test_a_prompt_mlp_probe_does_not_warm_start_a_linear_reader(tmp_path):
+    path, _, _ = _prompt_mlp_pt(tmp_path)
+    with pytest.raises(ValueError, match="prompt_mlp"):
+        load_probe_init(LinearProbe(8), str(path), "cpu")

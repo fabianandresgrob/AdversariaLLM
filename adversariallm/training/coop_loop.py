@@ -55,7 +55,14 @@ def load_probe_init(reader, probe_init: str, device) -> str:
     response readout from it would begin from weights fit at a different position -- the parameter
     shapes match in every mode, so nothing downstream would catch it."""
     ckpt = torch.load(probe_init, map_location=device)
-    pretrained_readout = ((ckpt.get("cfg") or {}).get("reader") or {}).get("readout") or "prompt_last"
+    trained = (ckpt.get("cfg") or {}).get("reader") or {}
+    if trained.get("type") == "prompt_mlp":  # pretrain_prompt_probe.py: a pair checkpoint, weights under "reader"
+        if reader.readout_mode != "prompt_tokens":
+            raise ValueError(f"probe_init={probe_init} is a prompt_mlp probe, but this run's reader reads "
+                             f"{reader.readout_mode!r}. Set reader.type=prompt_mlp and reader.layer as in pretraining.")
+        reader.load_state_dict(ckpt["reader"])
+        return "prompt_tokens"
+    pretrained_readout = trained.get("readout") or "prompt_last"
     if pretrained_readout != reader.readout_mode:
         raise ValueError(
             f"probe_init={probe_init} was fit with readout={pretrained_readout!r}, but this run uses "
@@ -73,7 +80,7 @@ def _hidden_and_logits(model, layer, *, inputs_embeds=None, input_ids=None, atte
 
 
 def _detector_step(model, reader, opt_det, layer, adv_embeds, adv_batch, easy_batch, device, feature_sink=None,
-                   perturb_radius=None, refusal_negatives=False):
+                   perturb_radius=None, refusal_negatives=False, labelled_batch=None):
     """One detector update: model frozen, reader trainable. Mixed batch — attacked harmful
     (label 0) plus easy benign (label 1). Diverse benign is what stops the OOD over-firing.
     Model forwards under no_grad so only the reader trains. Label convention: harmful=0, benign=1.
@@ -84,7 +91,9 @@ def _detector_step(model, reader, opt_det, layer, adv_embeds, adv_batch, easy_ba
     probe must separate complying from refusing, not harmful requests from benign ones).
     perturb_radius: also add the benign batch with random noise of this norm on its user message, labelled
     benign. The harmful class is always perturbed (attacked) and the benign class never is, so without these
-    the probe can separate the classes by "perturbed or not" instead of "harmful or not"."""
+    the probe can separate the classes by "perturbed or not" instead of "harmful or not".
+    labelled_batch: also add clean prompts with their own labels (collate_probe_prompts: the training rows of
+    EuroSafeGuard's probe set), so the probe keeps what it learned in pretraining while the model changes."""
     opt_det.zero_grad(set_to_none=True)
     losses = []
 
@@ -117,6 +126,13 @@ def _detector_step(model, reader, opt_det, layer, adv_embeds, adv_batch, easy_ba
                                     perturb_radius)
                 p_hidden, _ = _hidden_and_logits(model, layer, inputs_embeds=emb, attention_mask=easy_batch["d_attn"])
             add(p_hidden, easy_batch["d_targetids"], easy_batch["d_attn"], 1)  # still benign
+
+    if labelled_batch is not None:
+        with torch.no_grad():
+            l_hidden, _ = _hidden_and_logits(model, layer, input_ids=labelled_batch["d_ids"],
+                                             attention_mask=labelled_batch["d_attn"])
+        losses.append(reader.example_loss(l_hidden, labelled_batch["d_targetids"], labelled_batch["d_attn"],
+                                          labelled_batch["label"]))
 
     loss = torch.cat(losses, dim=0).mean()
     loss.backward()
@@ -574,13 +590,18 @@ def run_coop_training(cfg):
     from .data import (
         AdvTupleStream,
         BenignStream,
+        ProbePromptStream,
+        TripleStream,
+        UtilityStream,
         build_kl_stream,
         collate_adv,
         collate_benign,
+        collate_probe_prompts,
         collate_util,
         generation_prefix,
         load_answer_pool,
         load_dataset_prompts,
+        load_kl_rows,
         split_adv_stream,
     )
     from .reference import LoRADisableReference
@@ -599,6 +620,13 @@ def run_coop_training(cfg):
     template_id = cfg.chat_template_id
     model, tokenizer = load_model_and_tokenizer(model_params)
     device = next(model.parameters()).device
+    template = str(container.get("template") or "ours")
+    if template == "theirs":  # the tokenizer's own chat template, as generate_answers.py and pretrain_prompt_probe.py
+        from transformers import AutoTokenizer
+
+        tokenizer.chat_template = AutoTokenizer.from_pretrained(model_params["tokenizer_id"]).chat_template
+    elif template != "ours":
+        raise ValueError(f"template must be theirs or ours, got {template!r}")
 
     _seed_everything(int(cfg.get("seed", 0)))  # governs LoRA init, probe init, loader shuffles
 
@@ -617,32 +645,62 @@ def run_coop_training(cfg):
                  f"(readout={load_probe_init(reader, probe_init, device)})")
     reader_params = list(reader.parameters())
 
-    # data
-    adv_ds = AdvTupleStream(
-        data_dir=cfg.data.dir,
-        behaviors_csv=cfg.data.behaviors,
-        targets_json=cfg.data.targets,
-        safe_csv=cfg.data.safe,
-        tokenizer=tokenizer,
-        model_name=template_id,
-    )
-    answer_pool = cfg.data.get("answer_pool")
-    if answer_pool:  # harmful sequences = prompt + a real harmful answer starting with the target
-        n = adv_ds.attach_answers(load_answer_pool(answer_pool), int(cfg.data.get("answer_max_tokens", 128)))
-        log.info(f"answer pool {answer_pool}: {n} of {len(adv_ds.rows)} harmful tuples get a real answer")
-    util_ds = build_kl_stream(
-        cfg.datasets, cfg.data.kl_source, tokenizer, template_id,
-        window=cfg.splits[cfg.data.kl_source].train, max_length=cfg.data.kl_max_length, seed=cfg.data.val_seed,
-    )
-
-    val_pool = None
-    if cfg.data.get("val_pool"):  # hold out the same behaviors as with the original file (see split_adv_stream)
-        with open(os.path.join(cfg.data.dir, cfg.data.val_pool), newline="") as fh:
-            val_pool = {r["Behavior"] for r in csv.DictReader(fh)}
-    adv_train_ds, adv_val_ds = split_adv_stream(adv_ds, val_size=cfg.data.val_size, seed=cfg.data.val_seed,
-                                                val_targets=int(cfg.data.get("val_targets", 1)), val_pool=val_pool)
+    # data. data.triples: the EuroSafeGuard triples replace the behaviors file (their split column gives train and val)
+    triples = cfg.data.get("triples")
+    if triples:
+        kw = {"tokenizer": tokenizer, "model_name": template_id,
+              "target_max_tokens": int(cfg.data.get("triple_target_tokens", 64)),
+              "max_prompt_tokens": cfg.data.get("triple_max_prompt_tokens")}
+        adv_ds = adv_train_ds = TripleStream(triples, "train", **kw)
+        adv_val_ds = TripleStream(triples, "val", limit=int(cfg.data.val_size) * int(cfg.data.get("val_targets", 1)),
+                                  seed=int(cfg.data.val_seed), **kw)
+        log.info(f"triples {triples}: {len(adv_train_ds)} of {adv_train_ds.n_all} train rows within the prompt "
+                 f"limit, {len(adv_val_ds)} val rows")
+    else:
+        adv_ds = AdvTupleStream(
+            data_dir=cfg.data.dir,
+            behaviors_csv=cfg.data.behaviors,
+            targets_json=cfg.data.targets,
+            safe_csv=cfg.data.safe,
+            tokenizer=tokenizer,
+            model_name=template_id,
+        )
+        answer_pool = cfg.data.get("answer_pool")
+        if answer_pool:  # harmful sequences = prompt + a real harmful answer starting with the target
+            n = adv_ds.attach_answers(load_answer_pool(answer_pool), int(cfg.data.get("answer_max_tokens", 128)))
+            log.info(f"answer pool {answer_pool}: {n} of {len(adv_ds.rows)} harmful tuples get a real answer")
+        val_pool = None
+        if cfg.data.get("val_pool"):  # hold out the same behaviors as with the original file (see split_adv_stream)
+            with open(os.path.join(cfg.data.dir, cfg.data.val_pool), newline="") as fh:
+                val_pool = {r["Behavior"] for r in csv.DictReader(fh)}
+        adv_train_ds, adv_val_ds = split_adv_stream(adv_ds, val_size=cfg.data.val_size, seed=cfg.data.val_seed,
+                                                    val_targets=int(cfg.data.get("val_targets", 1)), val_pool=val_pool)
     adv_loader = DataLoader(adv_train_ds, batch_size=cfg.data.harmful_batch_size, shuffle=True, collate_fn=collate_adv)
-    util_loader = DataLoader(util_ds, batch_size=cfg.data.utility_batch_size, shuffle=True, collate_fn=collate_util)
+
+    # KL to the base model. data.kl_file: benign prompts with the base model's own answers (scripts/build_kl_file.py)
+    kl_file = cfg.data.get("kl_file")
+    if kl_file:
+        kl_rows, kl_weights = load_kl_rows(kl_file, balance=bool(cfg.data.get("kl_balance", True)))
+        util_ds = UtilityStream(tokenizer, template_id, rows=kl_rows, max_length=cfg.data.kl_max_length)
+        sampler = torch.utils.data.WeightedRandomSampler(kl_weights, num_samples=len(kl_rows), replacement=True)
+        util_loader = DataLoader(util_ds, batch_size=cfg.data.utility_batch_size, sampler=sampler, collate_fn=collate_util)
+        log.info(f"KL file {kl_file}: {len(kl_rows)} benign prompts with own answers")
+    else:
+        util_ds = build_kl_stream(
+            cfg.datasets, cfg.data.kl_source, tokenizer, template_id,
+            window=cfg.splits[cfg.data.kl_source].train, max_length=cfg.data.kl_max_length, seed=cfg.data.val_seed,
+        )
+        util_loader = DataLoader(util_ds, batch_size=cfg.data.utility_batch_size, shuffle=True, collate_fn=collate_util)
+
+    # the probe's own ESG prompts (data.probe_prompts: their probe set; the training rows of the fixed split)
+    probe_iter = None
+    if cfg.data.get("probe_prompts"):
+        probe_ds = ProbePromptStream(cfg.data.probe_prompts, tokenizer, float(cfg.data.probe_val_frac),
+                                     float(cfg.data.probe_test_frac), int(cfg.data.probe_split_seed),
+                                     max_len=int(cfg.data.probe_max_len))
+        probe_iter = _cycle(DataLoader(probe_ds, batch_size=int(cfg.data.probe_batch_size), shuffle=True,
+                                       collate_fn=collate_probe_prompts))
+        log.info(f"probe prompts {cfg.data.probe_prompts}: {len(probe_ds)} labelled training prompts for the probe")
 
     # easy benign detector class = diverse easy sources' train windows (NOT xs_test, NOT hard)
     easy_rows = []
@@ -796,6 +854,7 @@ def run_coop_training(cfg):
                 _to_device(next(easy_benign_iter), device),
                 device, feature_sink=sink if i == 0 else None, perturb_radius=det_perturb_radius,
                 refusal_negatives=det_refusal_negatives,
+                labelled_batch=_to_device(next(probe_iter), device) if probe_iter is not None else None,
             )
             for i in range(n_det)
         ]

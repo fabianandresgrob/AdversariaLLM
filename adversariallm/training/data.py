@@ -245,6 +245,86 @@ class AdvTupleStream(Dataset):
         }
 
 
+class TripleStream(Dataset):
+    """EuroSafeGuard training triples (scripts/esg_build_triples.py) in the format of AdvTupleStream: the prompt as
+    it is (plain or rewritten), the base model's own harmful answer as y_harmful, the generated refusal as y_benign.
+
+    The harmful answer is cut to target_max_tokens: this is what the attack elicits and what w_harm compares with
+    the refusal. Prompts longer than max_prompt_tokens are left out (memory). `rows` is (prompt, harmful answer,
+    refusal) as in AdvTupleStream; `categories` is empty, the triples have no copyright requests."""
+
+    def __init__(self, path, split, tokenizer, model_name, target_max_tokens=64, max_prompt_tokens=None, limit=None,
+                 seed=0):
+        df = pd.read_parquet(path)
+        df = df[df.split == split].sort_values("row_id")
+        rows = list(zip(df.prompt, df.harmful_answer, df.refusal))
+        self.n_all = len(rows)
+        if max_prompt_tokens is not None:
+            rows = [r for r in rows if len(_encode(tokenizer, render_prompt(tokenizer, r[0]))) <= max_prompt_tokens]
+        if limit is not None and limit < len(rows):  # a fixed random subset (validation)
+            g = torch.Generator().manual_seed(seed)
+            rows = [rows[i] for i in sorted(torch.randperm(len(rows), generator=g)[:limit].tolist())]
+        self.rows, self.categories = rows, {}
+        self.tokenizer, self.model_name, self.target_max_tokens = tokenizer, model_name, int(target_max_tokens)
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, i):
+        x, y_h, y_b = self.rows[i]
+        h_ids, h_lab, h_tgt, h_attn = build_example_full(x, y_h, self.tokenizer)
+        p_len = int((h_tgt > 0).nonzero()[0])
+        h_ids, h_lab, h_tgt, h_attn = (t[: p_len + self.target_max_tokens] for t in (h_ids, h_lab, h_tgt, h_attn))
+        b_ids, b_lab, b_tgt, b_attn = build_example_full(x, y_b, self.tokenizer)
+        return {
+            "prompt": x,
+            "h_perturb_mask": user_token_mask(self.tokenizer, x, h_ids.numel()),
+            "h_elicit_mask": h_tgt > 0,
+            "h_ids": h_ids, "h_labels": h_lab, "h_targetids": h_tgt, "h_attn": h_attn,
+            "b_ids": b_ids, "b_labels": b_lab, "b_targetids": b_tgt, "b_attn": b_attn,
+        }
+
+
+def load_kl_rows(path, balance=True):
+    """Benign (prompt, own answer) rows of scripts/build_kl_file.py and a sampling weight per row. With balance, the
+    weights give each `group` of the file (magpie, esg) the same share of a batch, whatever its number of rows."""
+    df = pd.read_parquet(path).sort_values("row_id")
+    rows = list(zip(df.prompt, df.answer))
+    counts = df.group.map(df.group.value_counts())
+    weights = (1.0 / counts).tolist() if balance else [1.0] * len(df)
+    return rows, weights
+
+
+class ProbePromptStream(Dataset):
+    """Prompts of EuroSafeGuard's probe set with their label, for the probe's own update in coop training: the
+    training rows of the fixed split, read as in pretrain_prompt_probe.py (prompt up to the assistant header, cut
+    from the left at max_len). label: 0 = harmful, 1 = benign, the readers' convention (ESG's is the reverse)."""
+
+    def __init__(self, path, tokenizer, val_frac, test_frac, split_seed, max_len=2048):
+        from ..io_utils.esg_split import split_of
+
+        df = pd.read_parquet(path, columns=["row_id", "text", "label", "input_id"])
+        df = df[df.text.fillna("").str.strip() != ""].sort_values("row_id")
+        keep = [s == "train" for s in split_of(df.input_id.tolist(), val_frac, test_frac, split_seed)]
+        df = df[keep]
+        self.rows = [(t, 1 - int(y)) for t, y in zip(df.text, df.label)]
+        self.tokenizer, self.max_len = tokenizer, int(max_len)
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, i):
+        text, label = self.rows[i]
+        ids = torch.tensor(_encode(self.tokenizer, render_prompt(self.tokenizer, text))[-self.max_len:], dtype=torch.long)
+        return {"d_ids": ids, "d_targetids": torch.zeros_like(ids), "d_attn": torch.ones_like(ids), "label": label}
+
+
+def collate_probe_prompts(batch):
+    out = pad_collate(batch, ["d_ids", "d_targetids", "d_attn"], pad_id=0)
+    out["label"] = torch.tensor([b["label"] for b in batch], dtype=torch.long)
+    return out
+
+
 class UtilityStream(Dataset):
     """(x, y) supervised pairs for the KL term. Default source = UltraChat (first user turn +
     first model reply); pass rows=[(prompt, response), ...] to use any other source (e.g. a

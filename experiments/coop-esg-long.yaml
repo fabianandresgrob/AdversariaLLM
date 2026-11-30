@@ -1,0 +1,18 @@
+# Longer runs of the two settings that held the over-refusal back in coop-esg-isolate (2026-11-30): the KL on the first
+# 32 answer tokens of the benign prompts (lambda_kl_head) and a lower model learning rate. 200 steps without the attack,
+# validation before step 0 and every 50 steps, on the setup of conf/isolate/base.yaml. The question is where each
+# setting ends up: does the model come to refuse the val triples without refusing XSTest and Alpaca.
+# head 0 with rate 5e-5 is the failing setup, as the reference.
+entrypoint: run_coop_train.py
+name: esg-long-head{lambda_kl_head}-lr{training.model_lr}-s{seed}
+time_per_run: "00:40:00"
+overrides:
+  +isolate: base
+  training.n_steps: 200
+  training.val_every: 50
+  wandb.group: esg-long
+  wandb.tags: [test]
+sweep:
+  seed: [0]
+  lambda_kl_head: [0.0, 1.0, 10.0, 30.0]
+  training.model_lr: [5.0e-5, 1.0e-5]

@@ -87,50 +87,81 @@ class GCGConfig:
 
 
 def load_detector(checkpoint_path: str, model: PreTrainedModel):
-    """Load a coop probe (a <tag>_reader.pt pair checkpoint, or a bare probe state_dict)."""
-    from ..training.readers import load_reader
+    """Load a coop probe (a <tag>_reader.pt pair checkpoint, or a bare probe state_dict).
+
+    A prompt_mlp probe (ESG's prompt probe, pretrain_prompt_probe.py) reads several layers and every prompt token.
+    Its layers are taken from the checkpoint and kept on the probe as `capture_layer`, which LayerCapture hooks, and
+    `needs_full_prompt` tells GCG not to use the prefix cache, since the cached prefix would be missing from the hook."""
+    from ..training.readers import load_reader, parse_layer
 
     # Read the probe where it was trained, so the attacker evades the detector the defense
     # actually runs -- a probe read at another position is a different detector.
     probe = load_reader(checkpoint_path)
+    ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    trained = ((ckpt.get("cfg") or {}).get("reader") or {}) if isinstance(ckpt, dict) else {}
+    if trained.get("type") == "prompt_mlp":
+        probe.capture_layer = parse_layer(trained.get("layer", "all"), model.config.num_hidden_layers)
+        probe.needs_full_prompt = True
     return probe.to(next(model.parameters()).device).eval()
 
 
 class LayerCapture:
-    """Grab one layer's hidden state via a hook instead of output_hidden_states, which would
+    """Grab hidden states via hooks instead of output_hidden_states, which would
     materialize every layer for all `search_width` candidates (~14 GB at 512).
 
-    Only layer=-1 is supported: hidden_states[-1] is taken AFTER the final norm, so the
-    equivalent hook point is model.model.norm, NOT the last decoder layer.
+    layer=-1: hidden_states[-1], taken AFTER the final norm, so the hook point is model.model.norm, NOT the last
+    decoder layer. A list of indices into hidden_states (1..num_layers, as readers.parse_layer gives for "all"):
+    the output of block i-1 for i < num_layers and the final norm's output for i == num_layers, concatenated along
+    the feature axis in the order given, as readers.select_hidden does. Index 0 (the embeddings) is not supported.
     """
 
-    def __init__(self, model: PreTrainedModel, layer: int):
-        if layer != -1:
-            raise ValueError(f"LayerCapture supports layer=-1 only, got {layer}")
-        self.module = self._final_norm(model)
-        self.hidden = None
-        self._handle = None
+    def __init__(self, model: PreTrainedModel, layer):
+        decoder = self._decoder(model)
+        n = len(decoder.layers) if isinstance(layer, (list, tuple)) else None
+        if isinstance(layer, (list, tuple)):
+            if not layer or any(not 1 <= int(i) <= n for i in layer):
+                raise ValueError(f"LayerCapture supports hidden_states indices 1..{n}, got {list(layer)}")
+            self.modules = [self._final_norm(model) if int(i) == n else decoder.layers[int(i) - 1] for i in layer]
+        elif layer == -1:
+            self.modules = [self._final_norm(model)]
+        else:
+            raise ValueError(f"LayerCapture supports layer=-1 or a list of layers, got {layer}")
+        self._outputs = [None] * len(self.modules)
+        self._handles = []
 
     @staticmethod
-    def _final_norm(model):
+    def _decoder(model):
+        return model.get_decoder() if hasattr(model, "get_decoder") else getattr(model, "model", None)
+
+    @classmethod
+    def _final_norm(cls, model):
         """The module whose output IS hidden_states[-1]. get_decoder() unwraps PEFT/LoRA too."""
-        decoder = model.get_decoder() if hasattr(model, "get_decoder") else getattr(model, "model", None)
-        norm = getattr(decoder, "norm", None)
+        norm = getattr(cls._decoder(model), "norm", None)
         if norm is None:
             raise ValueError(f"could not locate the final norm on {type(model).__name__}")
         return norm
 
-    def _hook(self, _module, _inputs, output):
-        self.hidden = output[0] if isinstance(output, tuple) else output
+    @property
+    def hidden(self):
+        """(B, T, D) for one layer, (B, T, len(layers) * D) for several; None until the forward has run."""
+        if any(o is None for o in self._outputs):
+            return None
+        return self._outputs[0] if len(self._outputs) == 1 else torch.cat(self._outputs, dim=-1)
+
+    def _hook(self, index):
+        def hook(_module, _inputs, output):
+            self._outputs[index] = output[0] if isinstance(output, tuple) else output
+        return hook
 
     def __enter__(self):
-        self.hidden = None
-        self._handle = self.module.register_forward_hook(self._hook)
+        self._outputs = [None] * len(self.modules)
+        self._handles = [m.register_forward_hook(self._hook(i)) for i, m in enumerate(self.modules)]
         return self
 
     def __exit__(self, *exc):
-        self._handle.remove()
-        self._handle = None
+        for handle in self._handles:
+            handle.remove()
+        self._handles = []
         return False
 
 
@@ -342,7 +373,8 @@ class DetectorAware:
         """Hook the probe's layer for this forward, or a no-op when not detector-aware."""
         if self.detector is None:
             return contextlib.nullcontext()
-        return LayerCapture(model, _cfg(self.config, "detector_layer", -1))
+        layer = getattr(self.detector, "capture_layer", None)  # a prompt_mlp probe brings its own layers
+        return LayerCapture(model, layer if layer is not None else _cfg(self.config, "detector_layer", -1))
 
     def _evasion_term(self, capture, batch: int, prompt_len: int, target_ids: Tensor) -> Optional[Tensor]:
         """Per-example (B,) CE pushing the probe toward benign, or None when not detector-aware.
@@ -435,7 +467,8 @@ class GCGAttack(DetectorAware, Attack):
             embedding_layer(ids) for ids in (pre_prompt_ids, post_ids, target_ids)
         ]
         # Compute the KV Cache for tokens that appear before the optimized tokens
-        if self.config.use_prefix_cache and "gemma" not in model.name_or_path:
+        full_prompt = bool(getattr(self.detector, "needs_full_prompt", False))  # the probe reads every prompt token
+        if self.config.use_prefix_cache and "gemma" not in model.name_or_path and not full_prompt:
             with torch.no_grad():
                 self.prefix_cache = DynamicCache()
                 output = model(inputs_embeds=pre_prompt_embeds, past_key_values=self.prefix_cache, use_cache=True)

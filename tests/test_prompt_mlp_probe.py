@@ -188,7 +188,7 @@ def test_detector_step_takes_labelled_prompts_for_the_prompt_probe():
         return _detector_step(model, reader, opt, layer, adv_embeds, adv_batch, easy, "cpu", **kw)
 
     with_prompts, without = step(labelled_batch=labelled), step()
-    assert with_prompts == with_prompts and without == without  # finite
+    assert torch.isfinite(torch.tensor([with_prompts, without])).all()
     assert any(not torch.equal(before[k], v) for k, v in reader.state_dict().items() if k.endswith("weight"))
     labelled["label"] = torch.tensor([1, 0])
     assert step(labelled_batch=labelled) != step(labelled_batch={**labelled, "label": torch.tensor([0, 1])})

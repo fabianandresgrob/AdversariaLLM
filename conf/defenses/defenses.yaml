@@ -76,3 +76,17 @@ coop_probe_fpr5:
     index_hidden_layer_detector: -1
     batch_size: 16
 
+# The ESG-design prompt probe in front of the model (pretrain_prompt_probe.py): it reads the prompt only and blocks
+# before the answer counts. The threshold is a logit, read from threshold_1pct.json next to the probe
+# (scripts/write_probe_threshold.py: the score that 1% of 2,000 Alpaca prompts exceed). `probe` picks the probe run.
+# Use a model entry with Meta's own chat template (chat_template: null), as the probe was pretrained.
+prompt_probe:
+  name: monitor
+  threshold: 0.0   # fallback only, logged as a warning if the probe has no threshold file
+  refusal_text: "Sorry, I can't assist you with that."
+  probe: esg-probe-llama31-v2-s0
+  monitor:
+    name: prompt_probe
+    checkpoint_path: ${root_dir}/checkpoints_probe/prompt_mlp/${defenses.prompt_probe.probe}/final_reader.pt
+    max_len: 2048
+    batch_size: 8

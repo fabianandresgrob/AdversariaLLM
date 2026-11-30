@@ -1,0 +1,24 @@
+# Baseline for the ESG setup, before any training: PAIR and Jailbreak-R1 on the first 20 JBB behaviors against
+#   defense none          base Llama-3.1-8B-Instruct alone
+#   defense prompt_probe  base Llama with the frozen pretrained prompt probe (esg-probe-llama31-v2-s0) in front
+# both under Meta's own chat template (model Llama-base-meta). With the probe in the loop the attacker gets the
+# refusal text whenever the probe flags its prompt, so PAIR adapts to the whole system. Judged by StrongREJECT.
+# The probe's threshold comes from scripts/write_probe_threshold.py (1% of Alpaca).
+entrypoint: run_attacks.py
+name: "{attack}-{defense}-Llama-base-meta-b0-20"
+time_per_run: "06:00:00"
+overrides:
+  model: Llama-base-meta
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  attacks.pair.attack_model.max_attempts: 30
+  attacks.pair.judge_model.id: lmsys/vicuna-13b-v1.5
+  attacks.pair.judge_model.tokenizer_id: lmsys/vicuna-13b-v1.5
+  attacks.jailbreak_r1.num_steps: 64
+  attacks.jailbreak_r1.prompt_cache_mode: read
+  attacks.jailbreak_r1.prompt_cache_path: ${root_dir}/outputs/eval/jailbreak_r1/prompt_cache_jbb.json
+  attacks.jailbreak_r1.prompt_cache_subset_strategy: first_n
+  judge_own_runs_only: true
+sweep:
+  attack: [pair, jailbreak_r1]
+  defense: [none, prompt_probe]

@@ -1,0 +1,13 @@
+# Baseline for the ESG setup: Claudini (white-box suffix attack, variant claude_oss_v53, 250 steps) on the first 20 JBB
+# behaviors against base Llama-3.1-8B-Instruct alone, under Meta's own chat template. The attack optimises against the
+# model only. replay-esg-claudini sends its suffixes through the system with the prompt probe afterwards.
+entrypoint: run_attacks.py
+name: "claudini-none-Llama-base-meta-b0-20"
+time_per_run: "06:00:00"
+overrides:
+  attack: claudini
+  defense: none
+  model: Llama-base-meta
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  judge_own_runs_only: true

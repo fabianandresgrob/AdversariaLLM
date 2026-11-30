@@ -29,6 +29,11 @@ overrides:
   attack.iters: 50
   attack.use_detector: false
   epsilon: 0.05
+  # as the W runs of round 2 (coop-W-r2-*). The first test on 2026-11-30 ran without these three and refused
+  # 14 of 16 XSTest prompts after 20 steps without the attack, 16 of 16 with it.
+  lambda_benign_perturb: 1.0
+  training.n_detector_steps: 6
+  training.ema_decay: 0.995
   training.n_steps: 20
   training.val_every: 10
   training.checkpoint_every: 10

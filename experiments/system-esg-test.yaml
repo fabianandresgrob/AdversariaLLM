@@ -1,0 +1,21 @@
+# Test run of the system-loss training loop (run_system_train.py), 20 steps with a validation before step 0 and after
+# steps 10 and 20. It checks that the new loop runs, how much memory it needs, and how the three arms behave early:
+#   loss.d probe        the probe's verdict, held fixed (coop)
+#   loss.d probe_grad   with gradient into the model (coop with the representation path)
+#   loss.d zero         no probe (the baseline)
+# each without and with the embedding attack. Checkpoints go to checkpoints_system/test and are not used.
+entrypoint: run_system_train.py
+name: sys-test-{loss.d}-attack{attack.enabled}-s{seed}
+time_per_run: "00:45:00"
+overrides:
+  training.n_steps: 20
+  training.val_every: 10
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/test
+  output.overwrite: true
+  wandb.group: system-test
+  wandb.tags: [test]
+sweep:
+  seed: [0]
+  loss.d: [probe, probe_grad, zero]
+  attack.enabled: [false, true]

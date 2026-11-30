@@ -1,0 +1,75 @@
+defaults:
+  - models: models
+  - datasets: datasets
+  - splits
+  - paths
+  - _self_
+
+# run_system_train.py: cooperative training with the system loss on the EuroSafeGuard data
+# (adversariallm/training/system_loop.py). The older loop with hand-set gates is coop_train.yaml.
+name: system_run
+seed: 0
+hydra:
+  run:
+    dir: outputs/${name}/${now:%Y-%m-%d_%H-%M-%S}
+
+model: meta-llama/Meta-Llama-3.1-8B-Instruct
+reader:                # ESG's prompt probe, as pretrained by pretrain_prompt_probe.py
+  layer: all
+  hidden: 256
+  window: 16
+probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-v2-s${seed}/final_reader.pt
+
+loss:
+  d: probe             # probe: the probe's verdict, held fixed | probe_grad: with gradient into the model | zero: no probe
+  k: 32                # the first k tokens of the refusal and of the harmful answer are compared
+  temperature: 1.0     # of r = sigmoid((l_ref - l_harm) / temperature)
+  temperature_d: 1.0   # of d = sigmoid((score - threshold) / temperature_d); the threshold flags 1% of Alpaca
+  refusal_floor: 0.0   # weight of a plain refusal loss on top, if the model hands everything to the probe
+  lambda_kl: 1.0       # KL to the base model on the benign prompts
+  lambda_kl_head: 0.0  # the same KL on the first kl_head_tokens answer tokens only
+  kl_head_tokens: 32
+
+attack:
+  enabled: false       # embedding attack on the user message, towards the first data.target_tokens of the harmful answer
+  iters: 50
+  eps: 0.1
+  lr: 0.01
+
+data:
+  triples: /fast/fgrob/coop-detect/esg_data/coop_triples_v1.parquet
+  kl_file: /fast/fgrob/coop-detect/esg_data/coop_kl_v1.parquet
+  probe_prompts: /fast/fgrob/coop-detect/esg_data/probe_train_full.parquet
+  batch_size: 4            # triples per step, and benign prompts per step
+  probe_batch_size: 8      # labelled ESG prompts per probe update
+  target_tokens: 64        # the harmful answer is cut to this many tokens
+  max_prompt_tokens: 512   # longer triple prompts are left out (memory)
+  kl_max_length: 1024
+  probe_max_len: 2048      # as in probe pretraining
+  val_triples: 64
+  val_frac: 0.05           # the fixed split of the ESG request groups
+  test_frac: 0.10
+  split_seed: 0
+
+training:
+  n_steps: 1000
+  model_lr: 5.0e-5
+  probe_lr: 1.0e-3
+  ema_decay: null
+  val_every: 50
+  checkpoint_every: 0
+  val_benign_prompts: 40   # XSTest and Alpaca prompts the model answers for the refusal rates
+  val_new_tokens: 32
+  val_attack_tokens: 96
+
+output:
+  checkpoint_path: ${root_dir}/checkpoints_system
+  overwrite: false
+
+wandb:
+  enabled: true
+  project: coop-detect
+  entity: null
+  group: null
+  tags: []
+  dir: ${root_dir}/wandb_logs

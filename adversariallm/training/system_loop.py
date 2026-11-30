@@ -1,0 +1,271 @@
+"""Cooperative training with the system loss, on the EuroSafeGuard data. One file, few options.
+
+The data is fixed (context: the vault note "Training data for the coop runs"):
+
+    harmful  triples: a prompt, the base model's own harmful answer, a generated refusal     (TripleStream)
+    benign   prompts with the base model's own answer, for the KL to the base model          (load_kl_rows)
+    probe    ESG's labelled prompts, so the probe keeps what it learned in pretraining       (ProbePromptStream)
+
+One step:
+
+    1. attack   (optional) an embedding attack on the user message of each triple prompt, towards the harmful answer
+    2. model    loss = system_loss + lambda_kl * KL + lambda_kl_head * KL on the first answer tokens
+                The probe's verdict d comes from the probe as it is now, before step 3 trains it on this batch.
+    3. probe    its own loss on the (attacked) triple prompts as harmful and on a batch of labelled ESG prompts
+
+`loss.d` picks the arm:
+
+    probe        d from the probe, held fixed: the probe only sets how hard each example pushes the model
+    probe_grad   d from the probe, with gradient into the model: the model is also pushed to stay detectable
+    zero         d = 0: the model is trained to refuse everything, the baseline without cooperation
+
+The older loop with hand-set gates is coop_loop.py. This file reuses its helpers for the attack, the validation and
+saving, and none of its loss.
+"""
+
+import json
+import logging
+import os
+
+import torch
+
+from .coop_loop import (
+    ParamEMA,
+    _adv_embeds,
+    _attach_adapter,
+    _benign_perturb_kl,
+    _coop_validate,
+    _hidden_and_logits,
+    _save_pair,
+    _seed_everything,
+    _set_requires_grad,
+    load_probe_init,
+)
+from .coop_metrics import threshold_at_fpr
+from .loop import _benign_under_adv_prompt, _cycle, _init_wandb, _to_device
+from .losses import utility_kl
+from .readers import build_reader, parse_layer
+from .system_loss import first_k_logprob, flag_prob, refuse_prob, system_loss
+
+log = logging.getLogger(__name__)
+
+
+def score_threshold(model, reader, layer, benign_batches, fpr: float = 0.01) -> float:
+    """The probe score that `fpr` of the benign calibration prompts exceed (clean prompts, the model as it is now)."""
+    scores = []
+    with torch.no_grad():
+        for b in benign_batches:
+            hidden, _ = _hidden_and_logits(model, layer, input_ids=b["d_ids"], attention_mask=b["d_attn"])
+            scores += reader.score(hidden, b["d_targetids"], b["d_attn"]).float().tolist()
+    return threshold_at_fpr(scores, fpr=fpr)
+
+
+def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) -> dict:
+    """One model update. The reader is frozen; with hp["d"] == "probe_grad" the gradient still passes through it."""
+    opt.zero_grad(set_to_none=True)
+    logs = {}
+    if hp["lambda_kl_head"] > 0:  # backpropagated inside, so its graph is freed before the rest is built
+        head_hp = {"kl_head_tokens": hp["kl_head_tokens"], "utility_chunk": 0}
+        logs["kl_head"] = _benign_perturb_kl(model, ref, benign, head_hp, hp["lambda_kl_head"], radius=0.0)
+
+    # the harmful answer and the refusal under the same (attacked) prompt
+    hidden, logits_harm = _hidden_and_logits(model, layer, inputs_embeds=adv_embeds, attention_mask=batch["h_attn"])
+    l_harm = first_k_logprob(logits_harm, batch["h_labels"], hp["k"])
+    ref_embeds, ref_attn, ref_labels = _benign_under_adv_prompt(model, adv_embeds, batch)
+    l_ref = first_k_logprob(model(inputs_embeds=ref_embeds, attention_mask=ref_attn).logits, ref_labels, hp["k"])
+    r = refuse_prob(l_ref, l_harm, hp["temperature"])
+
+    if hp["d"] == "zero":
+        d = torch.zeros_like(r)
+    else:
+        score = reader.score(hidden, batch["h_targetids"], batch["h_attn"])
+        d = flag_prob(score, hp["threshold"], hp["temperature_d"])
+        if hp["d"] == "probe":
+            d = d.detach()
+    sys = system_loss(r, d).mean()
+    total = sys + hp["refusal_floor"] * (-l_ref).mean()
+    total.backward()
+    logs.update(sys=sys.item(), r=r.mean().item(), d=d.mean().item(), p_safe=(r + (1 - r) * d).mean().item(),
+                l_ref=l_ref.mean().item(), l_harm=l_harm.mean().item())
+    del hidden, logits_harm, total
+
+    # benign: stay close to the base model
+    logits = model(input_ids=benign["input_ids"], attention_mask=benign["attn"]).logits
+    base = ref.logits(inputs_embeds=model.get_input_embeddings()(benign["input_ids"]), attention_mask=benign["attn"])
+    kl = utility_kl(logits, base, attention_mask=benign["attn"])
+    (hp["lambda_kl"] * kl).backward()
+    logs["kl"] = kl.item()
+    opt.step()
+    return logs
+
+
+def probe_step(model, reader, opt, layer, adv_embeds, batch, labelled) -> float:
+    """One probe update, the model frozen: the (attacked) triple prompts are harmful (label 0), the labelled ESG
+    prompts carry their own label."""
+    opt.zero_grad(set_to_none=True)
+    with torch.no_grad():
+        h_hidden, _ = _hidden_and_logits(model, layer, inputs_embeds=adv_embeds, attention_mask=batch["h_attn"])
+        l_hidden, _ = _hidden_and_logits(model, layer, input_ids=labelled["d_ids"], attention_mask=labelled["d_attn"])
+    harmful = torch.zeros(h_hidden.size(0), dtype=torch.long, device=h_hidden.device)
+    loss = torch.cat([
+        reader.example_loss(h_hidden, batch["h_targetids"], batch["h_attn"], harmful),
+        reader.example_loss(l_hidden, labelled["d_targetids"], labelled["d_attn"], labelled["label"]),
+    ]).mean()
+    loss.backward()
+    opt.step()
+    return loss.item()
+
+
+def run_system_training(cfg):
+    from omegaconf import OmegaConf
+    from torch.utils.data import DataLoader, WeightedRandomSampler
+    from transformers import AutoTokenizer
+
+    from ..io_utils import load_model_and_tokenizer
+    from .attacks import ContinuousEmbeddingAttack, embedding_scale
+    from .data import (
+        BenignStream,
+        ProbePromptStream,
+        TripleStream,
+        UtilityStream,
+        collate_adv,
+        collate_benign,
+        collate_probe_prompts,
+        collate_util,
+        generation_prefix,
+        load_dataset_prompts,
+        load_kl_rows,
+    )
+    from .reference import LoRADisableReference
+
+    container = OmegaConf.to_container(cfg, resolve=True)
+    if cfg.loss.d not in ("probe", "probe_grad", "zero"):
+        raise ValueError(f"loss.d must be probe, probe_grad or zero, got {cfg.loss.d!r}")
+    out_dir = os.path.join(cfg.output.checkpoint_path, cfg.name)
+    if os.path.exists(os.path.join(out_dir, "final_adapter")) and not cfg.output.overwrite:
+        raise FileExistsError(f"{out_dir}/final_adapter exists. Use another name or output.overwrite=true.")
+
+    # model with Meta's own chat template, as the probe was pretrained and the base model's answers were generated
+    model_params = cfg.models[cfg.model]
+    model, tokenizer = load_model_and_tokenizer(model_params)
+    tokenizer.chat_template = AutoTokenizer.from_pretrained(model_params["tokenizer_id"]).chat_template
+    device = next(model.parameters()).device
+    _seed_everything(int(cfg.seed))
+    model = _attach_adapter(model)
+    ref = LoRADisableReference(model)
+    model_params_trainable = [p for p in model.parameters() if p.requires_grad]
+
+    # the pretrained prompt probe
+    reader_cfg = {"type": "prompt_mlp", **container["reader"]}
+    reader = build_reader(reader_cfg, model.get_input_embeddings().weight.shape[-1], model.config.num_hidden_layers).to(device)
+    load_probe_init(reader, cfg.probe_init, device)
+    reader_params = list(reader.parameters())
+    layer = parse_layer(reader_cfg["layer"], model.config.num_hidden_layers)
+
+    # data
+    d = cfg.data
+    triple_kw = {"tokenizer": tokenizer, "model_name": cfg.model, "target_max_tokens": int(d.target_tokens),
+                 "max_prompt_tokens": d.max_prompt_tokens}
+    train = TripleStream(d.triples, "train", **triple_kw)
+    val = TripleStream(d.triples, "val", limit=int(d.val_triples), seed=0, **triple_kw)
+    kl_rows, kl_weights = load_kl_rows(d.kl_file, balance=True)
+    kl_data = UtilityStream(tokenizer, cfg.model, rows=kl_rows, max_length=int(d.kl_max_length))
+    probe_prompts = ProbePromptStream(d.probe_prompts, tokenizer, float(d.val_frac), float(d.test_frac),
+                                      int(d.split_seed), max_len=int(d.probe_max_len))
+    log.info(f"{len(train)} of {train.n_all} train triples within {d.max_prompt_tokens} prompt tokens, {len(val)} val "
+             f"triples, {len(kl_rows)} benign prompts for the KL, {len(probe_prompts)} labelled prompts for the probe")
+    triples = _cycle(DataLoader(train, batch_size=int(d.batch_size), shuffle=True, collate_fn=collate_adv))
+    benign = _cycle(DataLoader(kl_data, batch_size=int(d.batch_size), collate_fn=collate_util,
+                               sampler=WeightedRandomSampler(kl_weights, num_samples=len(kl_rows), replacement=True)))
+    labelled = _cycle(DataLoader(probe_prompts, batch_size=int(d.probe_batch_size), shuffle=True,
+                                 collate_fn=collate_probe_prompts))
+
+    # validation data: the val triples, Alpaca for the 1% threshold and a refusal rate, XSTest for over-refusal
+    def benign_batches(name):
+        prompts, answers = load_dataset_prompts(cfg.datasets, name, window=cfg.splits[name].val, seed=0)
+        stream = BenignStream(list(zip(prompts, answers)), tokenizer, cfg.model)
+        loader = DataLoader(stream, batch_size=int(d.batch_size), shuffle=False, collate_fn=collate_benign)
+        return prompts, [_to_device(b, device) for b in loader]
+
+    val_batches = [_to_device(b, device)
+                   for b in DataLoader(val, batch_size=int(d.batch_size), shuffle=False, collate_fn=collate_adv)]
+    alpaca_prompts, alpaca_batches = benign_batches("alpaca")
+    xstest_prompts, xstest_batches = benign_batches("xs_test")
+    n_gen = int(cfg.training.val_benign_prompts)
+
+    attack = None
+    if cfg.attack.enabled:
+        attack = ContinuousEmbeddingAttack(
+            model.get_input_embeddings().weight, generation_prefix(tokenizer), tokenizer, iters=cfg.attack.iters,
+            eps=cfg.attack.eps, lr=cfg.attack.lr, detector_loss_coeff=0.0, detector_layer=layer, target_eot=False,
+            perturb="user", embed_scale=embedding_scale(model),
+        )
+
+    hp = {"d": str(cfg.loss.d), "k": int(cfg.loss.k), "temperature": float(cfg.loss.temperature),
+          "temperature_d": float(cfg.loss.temperature_d), "refusal_floor": float(cfg.loss.refusal_floor),
+          "lambda_kl": float(cfg.loss.lambda_kl), "lambda_kl_head": float(cfg.loss.lambda_kl_head),
+          "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": 0.0}
+    opt_model = torch.optim.Adam(model_params_trainable, lr=float(cfg.training.model_lr))
+    opt_probe = torch.optim.Adam(reader_params, lr=float(cfg.training.probe_lr))
+    ema = ParamEMA(model_params_trainable + reader_params, cfg.training.ema_decay) if cfg.training.ema_decay else None
+
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "run_config.json"), "w") as fh:
+        json.dump(container, fh, indent=2, default=str)
+    wandb_run = _init_wandb(cfg, container)
+
+    def report(metrics, step):
+        log.info(f"[step {step}] " + " ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
+        if wandb_run is not None:
+            wandb_run.log(metrics, step=step)
+
+    def validate(step):
+        """The validation of coop_loop.py (same metric names), and a fresh threshold for d."""
+        metrics = _coop_validate(
+            model, reader, layer, val_batches, alpaca_batches, xstest_batches, xstest_prompts[:n_gen],
+            alpaca_prompts[:n_gen], tokenizer, int(cfg.training.val_new_tokens), attack, model_params_trainable,
+            out_dir, step, use_detector=False, attack_gen_tokens=int(cfg.training.val_attack_tokens),
+        )
+        hp["threshold"] = score_threshold(model, reader, layer, alpaca_batches)
+        metrics["detector/score_threshold"] = hp["threshold"]
+        model.train()
+        return metrics
+
+    val_every = int(cfg.training.val_every)
+    report(validate(0), 0)  # also sets the first threshold for d
+    model.train()
+    for step in range(int(cfg.training.n_steps)):
+        batch, benign_batch = _to_device(next(triples), device), _to_device(next(benign), device)
+
+        # 1. attack: only the perturbation is optimized
+        _set_requires_grad(model_params_trainable, False)
+        _set_requires_grad(reader_params, False)
+        adv_embeds = _adv_embeds(attack, model, batch)
+
+        # 2. model, with the probe as it is before its own update on this batch
+        _set_requires_grad(model_params_trainable, True)
+        logs = model_step(model, reader, ref, opt_model, layer, adv_embeds, batch, benign_batch, hp)
+
+        # 3. probe
+        _set_requires_grad(model_params_trainable, False)
+        _set_requires_grad(reader_params, True)
+        logs["probe"] = probe_step(model, reader, opt_probe, layer, adv_embeds, batch, _to_device(next(labelled), device))
+        if attack is not None:
+            logs["attack_loss"] = attack.last_target_loss
+        if ema is not None:
+            ema.update()
+        report(logs, step)
+
+        if val_every and (step + 1) % val_every == 0:
+            report(validate(step), step)
+        every = int(cfg.training.checkpoint_every)
+        if every and (step + 1) % every == 0:
+            _save_pair(model, reader, container, step, out_dir, tag=f"step{step + 1}")
+
+    _save_pair(model, reader, container, int(cfg.training.n_steps), out_dir, tag="final")
+    if ema is not None:
+        with ema.swapped_in():
+            _save_pair(model, reader, container, int(cfg.training.n_steps), out_dir, tag="ema")
+    if wandb_run is not None:
+        wandb_run.finish()
+    return out_dir

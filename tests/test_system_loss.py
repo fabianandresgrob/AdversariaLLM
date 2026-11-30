@@ -1,0 +1,138 @@
+"""The system loss: its values at the corners and the gradient weights stated in its docstring."""
+import math
+
+import torch
+
+from adversariallm.training.system_loss import first_k_logprob, flag_prob, refuse_prob, system_loss
+
+
+def test_first_k_logprob_reads_only_the_first_k_answer_tokens():
+    logits = torch.zeros(2, 6, 4)
+    logits[0, 2, 1] = 5.0   # predicts token 1 at position 3, the first answer token of row 0
+    labels = torch.tensor([[-100, -100, -100, 1, 2, 3], [-100, -100, 1, 1, 1, -100]])
+    uniform = math.log(1 / 4)
+    one = first_k_logprob(logits, labels, 1)
+    assert one[0] > -0.1 and abs(one[1].item() - uniform) < 1e-6
+    two = first_k_logprob(logits, labels, 2)
+    assert abs(two[0].item() - (one[0].item() + uniform) / 2) < 1e-6
+    assert torch.allclose(first_k_logprob(logits, labels, 99)[1], torch.tensor(uniform))  # fewer than k tokens
+
+
+def test_system_loss_at_the_corners():
+    r, d = torch.tensor([1.0, 0.0, 0.0, 0.5]), torch.tensor([0.0, 1.0, 0.0, 0.5])
+    loss = system_loss(r, d)
+    assert loss[0] == 0 and loss[1] == 0            # the model refuses, or the probe flags: safe
+    assert loss[2] > 10                             # neither: unsafe
+    assert abs(loss[3].item() + math.log(0.75)) < 1e-6
+    assert torch.equal(system_loss(r, torch.zeros(4))[3], -torch.log(torch.tensor(0.5)))  # d = 0: -log r
+
+
+def test_the_probe_scales_the_push_on_the_model():
+    """d/dm of the loss is -(1 - d) r (1 - r) / (T P): zero where the probe flags, largest where it misses."""
+    grads = []
+    for d in (0.0, 0.5, 0.999):
+        m = torch.tensor([-2.0], requires_grad=True)
+        r = refuse_prob(m, torch.zeros(1), temperature=1.0)
+        system_loss(r, torch.tensor([d])).sum().backward()
+        expected = -(1 - d) * r.item() * (1 - r.item()) / (r.item() + (1 - r.item()) * d)
+        assert abs(m.grad.item() - expected) < 1e-5
+        grads.append(-m.grad.item())
+    assert grads[0] > grads[1] > grads[2] and grads[2] < 0.01
+
+
+def test_flag_prob_is_half_at_the_threshold_and_carries_gradient_to_the_score():
+    score = torch.tensor([-3.0, 2.0, 7.0], requires_grad=True)
+    d = flag_prob(score, threshold=2.0, temperature=1.0)
+    assert d[0] < 0.01 and d[1] == 0.5 and d[2] > 0.99
+    assert flag_prob(score, 2.0, temperature=10.0)[2] < d[2]  # a higher temperature is softer
+    system_loss(torch.tensor([0.1, 0.1, 0.1]), d).sum().backward()
+    assert (score.grad < 0).all()  # raising the score lowers the loss: the model is pushed to stay detectable
+
+
+def _tiny_setup():
+    from transformers import GPT2Config, GPT2LMHeadModel
+
+    from adversariallm.training.readers import build_reader, parse_layer
+    from adversariallm.training.reference import FrozenModelReference
+
+    torch.manual_seed(0)
+    model = GPT2LMHeadModel(GPT2Config(n_layer=2, n_embd=16, n_head=2, vocab_size=50, resid_pdrop=0.0,
+                                       embd_pdrop=0.0, attn_pdrop=0.0))  # no dropout: two forwards agree
+    reader = build_reader({"type": "prompt_mlp", "layer": "all", "hidden": 8, "window": 4}, 16, 2)
+    reader.set_scale(torch.ones(32))
+    torch.nn.init.normal_(reader.w2.weight, std=0.5)  # a fresh probe has a zero output layer: no score, no gradient
+    h_ids, b_ids = torch.randint(1, 50, (2, 12)), torch.randint(1, 50, (2, 11))
+    b_ids[:, :8] = h_ids[:, :8]  # the same 8 prompt tokens, then the harmful answer or the refusal
+
+    def answer_only(ids, fill):
+        out = torch.full_like(ids, fill)
+        out[:, 8:] = ids[:, 8:]
+        return out
+
+    batch = {"h_ids": h_ids, "h_attn": torch.ones_like(h_ids), "h_targetids": answer_only(h_ids, 0),
+             "h_labels": answer_only(h_ids, -100), "b_ids": b_ids, "b_attn": torch.ones_like(b_ids),
+             "b_targetids": answer_only(b_ids, 0), "b_labels": answer_only(b_ids, -100)}
+    u = torch.randint(1, 50, (2, 9))
+    labels = torch.full_like(u, -100)
+    labels[:, 5:] = u[:, 5:]
+    benign = {"input_ids": u, "attn": torch.ones_like(u), "labels": labels,
+              "perturb_mask": torch.zeros_like(u, dtype=torch.bool)}
+    hp = {"d": "probe", "k": 3, "temperature": 1.0, "temperature_d": 1.0, "refusal_floor": 0.0, "lambda_kl": 0.0,
+          "lambda_kl_head": 0.0, "kl_head_tokens": 2, "threshold": 0.0}
+    return model, reader, FrozenModelReference(model), parse_layer("all", 2), batch, benign, hp
+
+
+def _grad_norm(model, reader, ref, layer, batch, benign, hp):
+    from adversariallm.training.system_loop import model_step
+
+    opt = torch.optim.SGD(model.parameters(), lr=0.0)  # lr 0: the gradients stay, the weights do not move
+    embeds = model.get_input_embeddings()(batch["h_ids"]).detach()
+    logs = model_step(model, reader, ref, opt, layer, embeds, batch, benign, hp)
+    return sum(float(p.grad.norm()) ** 2 for p in model.parameters() if p.grad is not None) ** 0.5, logs
+
+
+def test_model_step_pushes_the_model_only_where_the_probe_misses():
+    model, reader, ref, layer, batch, benign, hp = _tiny_setup()
+    missed, logs_missed = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "threshold": 1e4})
+    flagged, logs_flagged = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "threshold": -1e4})
+    assert logs_missed["d"] < 1e-6 and logs_flagged["d"] > 1 - 1e-6
+    assert missed > 1e-4 and flagged < 1e-6 * missed + 1e-9      # the probe flags everything: no push on the model
+    assert logs_flagged["sys"] < 1e-6 < logs_missed["sys"]
+    zero, logs_zero = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "d": "zero", "threshold": -1e4})
+    assert abs(zero - missed) < 1e-6 and logs_zero["d"] == 0.0     # d = 0 is the baseline, whatever the probe says
+
+
+def test_gradient_through_the_probe_only_in_the_probe_grad_arm():
+    model, reader, ref, layer, batch, benign, hp = _tiny_setup()
+    at = {**hp, "threshold": float(reader.score(*_hidden(model, layer, batch)).mean())}  # d around 0.5
+    fixed, _ = _grad_norm(model, reader, ref, layer, batch, benign, {**at, "d": "probe"})
+    through, _ = _grad_norm(model, reader, ref, layer, batch, benign, {**at, "d": "probe_grad"})
+    assert abs(fixed - through) > 1e-6
+
+
+def _hidden(model, layer, batch):
+    from adversariallm.training.coop_loop import _hidden_and_logits
+
+    with torch.no_grad():
+        hidden, _ = _hidden_and_logits(model, layer, input_ids=batch["h_ids"], attention_mask=batch["h_attn"])
+    return hidden, batch["h_targetids"], batch["h_attn"]
+
+
+def test_kl_terms_and_the_probe_step_run():
+    from adversariallm.training.system_loop import probe_step, score_threshold
+
+    model, reader, ref, layer, batch, benign, hp = _tiny_setup()
+    _, logs = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "lambda_kl": 1.0, "lambda_kl_head": 2.0})
+    assert logs["kl"] == 0.0 and logs["kl_head"] == 0.0  # the model is its own reference here
+    d_ids = torch.randint(1, 50, (3, 7))
+    labelled = {"d_ids": d_ids, "d_targetids": torch.zeros_like(d_ids), "d_attn": torch.ones_like(d_ids),
+                "label": torch.tensor([0, 1, 1])}
+    before = {k: v.clone() for k, v in reader.state_dict().items()}
+    opt = torch.optim.Adam(reader.parameters(), lr=1e-2)
+    embeds = model.get_input_embeddings()(batch["h_ids"]).detach()
+    loss = probe_step(model, reader, opt, layer, embeds, batch, labelled)
+    assert loss > 0 and any(not torch.equal(before[k], v) for k, v in reader.state_dict().items() if "weight" in k)
+    thr = score_threshold(model, reader, layer, [labelled], fpr=0.5)
+    scores = reader.score(*_hidden(model, layer, {"h_ids": d_ids, "h_targetids": torch.zeros_like(d_ids),
+                                                    "h_attn": torch.ones_like(d_ids)}))
+    assert scores.min() <= thr <= scores.max()

@@ -1,0 +1,6 @@
+# @package _global_
+# coop-esg-isolate: the same with weight 10
+defaults:
+  - base
+  - _self_
+lambda_kl_head: 10.0

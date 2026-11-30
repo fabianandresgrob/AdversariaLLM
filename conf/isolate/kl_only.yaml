@@ -1,0 +1,7 @@
+# @package _global_
+# coop-esg-isolate: no refusal loss and no representation term: the model only gets the KL
+defaults:
+  - base
+  - _self_
+lambda_beh: 0.0
+lambda_rep: 0.0

@@ -1,0 +1,6 @@
+# @package _global_
+# coop-esg-isolate: representation term without the refusal loss
+defaults:
+  - base
+  - _self_
+lambda_beh: 0.0

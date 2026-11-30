@@ -1,0 +1,6 @@
+# @package _global_
+# coop-esg-isolate: refusal loss at full weight (no gate), the non-coop arm
+defaults:
+  - base
+  - _self_
+epsilon: 1.0

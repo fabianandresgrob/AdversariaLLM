@@ -1,0 +1,6 @@
+# @package _global_
+# coop-esg-isolate: KL on the first 32 answer tokens of the benign prompts added, weight 1
+defaults:
+  - base
+  - _self_
+lambda_kl_head: 1.0

@@ -38,10 +38,11 @@ delta: 0.0            # rep-gate floor; LOCKED at 0 (v1 stability result)
 lambda_beh: 1.0
 lambda_rep: 1.0
 lambda_kl: 1.0
-# Optional benign term (0 = off, the behaviour of all runs before 2026-09-24):
-lambda_benign_perturb: 0.0   # benign prompt with a random user-message perturbation (radius attack.eps) must answer
-                             # like the clean prompt (KL on the first kl_head_tokens answer tokens): breaks
-                             # "perturbed => refuse"
+# Optional benign terms on the first kl_head_tokens answer tokens (0 = off):
+lambda_kl_head: 0.0          # KL to the base model on those tokens of the clean benign prompt: the full KL averages
+                             # over the whole answer, where the tokens that decide refuse-or-answer barely count
+lambda_benign_perturb: 0.0   # the same KL with a random perturbation of the user message (radius attack.eps): breaks
+                             # "perturbed => refuse". Only useful with the attack on. 0 in all runs before 2026-09-24
 kl_head_tokens: 32           # answer tokens that KL covers: refusing or answering is decided in the first tokens
 
 # Stage A = no attack (clean prompt); Stage B = continuous embedding attack.
@@ -108,6 +109,8 @@ training:
   n_steps: 450
   train_model: true          # false: skip the model phase, only the probe trains (model frozen, eval mode)
   n_detector_steps: 1        # spec default (tunable ablation; δ=0/N=3 is a valid alt)
+  gate_before_probe: false   # true: the gate's w_miss comes from the probe before this step's probe update. false (all
+                             # runs before 2026-11-30): after it, on the batch the probe was just updated on
   rep_warmup_steps: 0        # default off (prefitted probe); >0 for the cold-probe ablation
   checkpoint_every: 250      # 4 step-tagged adapters/run (~180MB); enough to inspect the oscillation
   ema_decay: null            # e.g. 0.995: also save an EMA of adapter + probe (ema_adapter); training unchanged

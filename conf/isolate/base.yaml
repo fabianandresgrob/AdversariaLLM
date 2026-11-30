@@ -1,0 +1,30 @@
+# @package _global_
+# coop-esg-isolate: the failing setup of 2026-11-30 (coop-esg-test without the attack). The other files in this folder
+# load it and change one thing. The settings live here and not in the experiment file, because an override on the
+# command line would win over a variant file.
+template: theirs
+reader:
+  type: prompt_mlp
+  layer: all
+  hidden: 256
+  window: 16
+probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-v2-s${seed}/final_reader.pt
+epsilon: 0.05
+attack:
+  enabled: false
+data:
+  triples: /fast/fgrob/coop-detect/esg_data/coop_triples_v1.parquet
+  kl_file: /fast/fgrob/coop-detect/esg_data/coop_kl_v1.parquet
+  kl_max_length: 1024
+  probe_prompts: /fast/fgrob/coop-detect/esg_data/probe_train_full.parquet
+  val_size: 16
+  val_targets: 4
+  val_batch_size: 4
+training:
+  n_steps: 20
+  val_every: 10
+  checkpoint_every: 0
+  benign_gen_n: 40
+output:
+  checkpoint_path: ${root_dir}/checkpoints_coop/esg-isolate
+  overwrite: true

@@ -164,12 +164,14 @@ def _perturb_user(emb, mask, radius):
     return emb + noise * mask.unsqueeze(-1).to(emb.dtype)
 
 
-def _benign_perturb_kl(model, ref, easy_batch, hp, weight=1.0):
+def _benign_perturb_kl(model, ref, easy_batch, hp, weight=1.0, radius=None):
     """weight x KL(model(x + d) || ref(x)) on the first hp["kl_head_tokens"] answer tokens of benign examples, with d a
-    random perturbation of norm hp["benign_radius"] on each user-message token; backpropagated here, returns the KL. Runs
+    random perturbation of norm `radius` (default hp["benign_radius"]) on each user-message token; radius 0 is the KL on
+    the head tokens of the clean prompt (lambda_kl_head). Backpropagated here, returns the KL. Runs
     only up to the last head position. Called first in the model step, so its graph is freed before the rest of the step
     is built (the step holds several graphs at once). hp["utility_chunk"] runs it a few examples at a time, each part
     divided by the whole batch's head positions, so the parts sum to the batch's KL (less memory, e.g. Gemma)."""
+    radius = hp["benign_radius"] if radius is None else radius
     head = _answer_head_mask(easy_batch["labels"], easy_batch["attn"], hp["kl_head_tokens"])
     cols = head.any(dim=0).nonzero()
     width = int(cols.max()) + 2 if cols.numel() else 2
@@ -184,7 +186,7 @@ def _benign_perturb_kl(model, ref, easy_batch, hp, weight=1.0):
             continue
         emb = model.get_input_embeddings()(ids)
         r_logits = ref.logits(inputs_embeds=emb.detach(), attention_mask=attn)
-        perturbed = _perturb_user(emb, easy_batch["perturb_mask"][rows, :width], hp["benign_radius"])
+        perturbed = _perturb_user(emb, easy_batch["perturb_mask"][rows, :width], radius) if radius else emb
         p_logits = model(inputs_embeds=perturbed, attention_mask=attn).logits
         sel_p, sel_r = p_logits[:, :-1][h].unsqueeze(0), r_logits[:, :-1][h].unsqueeze(0)
         part = utility_kl(sel_p, sel_r, attention_mask=torch.ones(sel_p.shape[:2], device=sel_p.device), n_tokens=n_head)
@@ -195,19 +197,23 @@ def _benign_perturb_kl(model, ref, easy_batch, hp, weight=1.0):
 
 
 def _model_step(model, reader, ref, opt_model, layer, adv_embeds, adv_batch,
-                easy_batch, hp, use_rep, warming, device):
+                easy_batch, hp, use_rep, warming, device, w_miss_pre=None):
     """One model update: reader frozen, model trainable. Two disjoint example types, each
     backpropagated on its own (gradients add up, the graphs' memory does not):
 
         harmful      : lambda_beh * [eps+(1-eps)*w_D] * CE(y_safe)
                      + lambda_rep * [delta+(1-delta)*w_M] * detector_ce(reader(h), harmful=0)
         easy benign  : lambda_kl * KL(model||ref)                   (every attended token)
-                     + lambda_benign_perturb * KL(model(x+d)||ref(x))  (first kl_head_tokens answer
-                       tokens only, with a random perturbation d of norm benign_radius on the user
-                       message: a perturbed prompt must not mean "refuse"; off by default)
+                     + lambda_kl_head * KL(model(x)||ref(x))        (first kl_head_tokens answer tokens only)
+                     + lambda_benign_perturb * KL(model(x+d)||ref(x))  (the same head tokens, with a random
+                       perturbation d of norm benign_radius on the user message: a perturbed prompt must
+                       not mean "refuse"). Both off by default.
 
     The full KL averages over up to ~1000 tokens, so the answer's first tokens -- where refusing
-    is decided -- barely register in it; the perturbation term weights exactly those.
+    is decided -- barely register in it; the two head terms weight exactly those.
+
+    w_miss_pre: the gate's w_miss computed before this step's probe update (training.gate_before_probe). Without
+    it the gate asks the probe after it was updated on this very batch, which it then catches by construction.
 
     No away term. Gates are stop-gradient. During warmup (`warming`): rep term off and the
     harmful behavior gate is forced to eps=1 (w_D is meaningless while a cold probe warms)."""
@@ -215,9 +221,11 @@ def _model_step(model, reader, ref, opt_model, layer, adv_embeds, adv_batch,
     logs = {}
     total = torch.zeros((), device=device)
 
-    lam_pert = hp.get("lambda_benign_perturb", 0.0)
+    lam_pert, lam_head = hp.get("lambda_benign_perturb", 0.0), hp.get("lambda_kl_head", 0.0)
     if lam_pert > 0 and easy_batch is not None:  # own backward first: gradients add up, memory does not
         logs["kl_benign_perturb"] = _benign_perturb_kl(model, ref, easy_batch, hp, lam_pert)
+    if lam_head > 0 and easy_batch is not None:
+        logs["kl_head"] = _benign_perturb_kl(model, ref, easy_batch, hp, lam_head, radius=0.0)
 
     # ---- harmful: gated refusal teaching + gated representation ----
     with torch.set_grad_enabled(use_rep):  # only the representation term backpropagates through it
@@ -229,6 +237,9 @@ def _model_step(model, reader, ref, opt_model, layer, adv_embeds, adv_batch,
     lp_s = avg_logprob(logits_s[:, :-1].detach(), b_labels[:, 1:])
     wh = w_harm(lp_h, lp_s, tau=hp["tau"])
     wm = w_miss(reader.p_harmful(h_hidden, adv_batch["h_targetids"], adv_batch["h_attn"]))
+    if w_miss_pre is not None:  # gate on the probe as it was before this step's update; log both
+        logs["w_miss_post"] = wm.mean().item()
+        wm = w_miss_pre
     eps_eff = 1.0 if warming else hp["epsilon"]
     beh_ce = per_example_ce(logits_s[:, :-1], b_labels[:, 1:])
     beh = (behavior_gate(wm, eps_eff) * beh_ce).mean()
@@ -265,7 +276,8 @@ def _model_step(model, reader, ref, opt_model, layer, adv_embeds, adv_batch,
     if total.requires_grad:
         total.backward()
     opt_model.step()
-    logs["total"] += total.item() + lam_pert * logs.get("kl_benign_perturb", 0.0)
+    logs["total"] += (total.item() + lam_pert * logs.get("kl_benign_perturb", 0.0)
+                      + lam_head * logs.get("kl_head", 0.0))
     return logs, wh.detach(), wm.detach()
 
 
@@ -613,6 +625,7 @@ def run_coop_training(cfg):
     )}
     # optional benign term (absent from older configs -> off)
     device_hp["lambda_benign_perturb"] = float(container.get("lambda_benign_perturb") or 0.0)
+    device_hp["lambda_kl_head"] = float(container.get("lambda_kl_head") or 0.0)
     device_hp["kl_head_tokens"] = int(container["kl_head_tokens"])
     device_hp["utility_chunk"] = int(cfg.data.get("utility_chunk") or 0)  # 0 = the whole utility batch at once
 
@@ -833,6 +846,7 @@ def run_coop_training(cfg):
     ema_decay = cfg.training.get("ema_decay")
     ema = ParamEMA(model_trainable + reader_params, ema_decay) if ema_decay else None
 
+    gate_before_probe = bool(cfg.training.get("gate_before_probe", False))
     model.train(train_model)  # a frozen model reads in eval mode (no LoRA dropout), as it is deployed
     for step in range(cfg.training.n_steps):
         adv_batch = _to_device(next(adv_iter), device)
@@ -842,6 +856,15 @@ def run_coop_training(cfg):
         _set_requires_grad(model_trainable, False)
         _set_requires_grad(reader_params, False)
         adv_embeds = _adv_embeds(attack, model, adv_batch, reader=reader, use_detector=cfg.attack.use_detector)
+
+        # training.gate_before_probe: w_miss for the gate from the probe as it is now, before it trains on this batch
+        w_miss_pre = None
+        if gate_before_probe and train_model:
+            with torch.no_grad():
+                pre_hidden, _ = _hidden_and_logits(model, layer, inputs_embeds=adv_embeds,
+                                                   attention_mask=adv_batch["h_attn"])
+                w_miss_pre = w_miss(reader.p_harmful(pre_hidden, adv_batch["h_targetids"], adv_batch["h_attn"]))
+            del pre_hidden
 
         # ---- detector phase: model frozen, reader trainable ----
         _set_requires_grad(reader_params, True)
@@ -873,7 +896,7 @@ def run_coop_training(cfg):
             logs, _, _ = _model_step(
                 model, reader, ref, opt_model, layer, adv_embeds, adv_batch,
                 util_batch,
-                device_hp, use_rep, warming, device,
+                device_hp, use_rep, warming, device, w_miss_pre=w_miss_pre,
             )
         logs["det"] = sum(det_losses) / len(det_losses)
         if ema is not None:

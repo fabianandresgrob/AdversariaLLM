@@ -1,0 +1,7 @@
+# @package _global_
+# coop-esg-isolate: the probe is not updated
+defaults:
+  - base
+  - _self_
+training:
+  detector_lr: 0.0

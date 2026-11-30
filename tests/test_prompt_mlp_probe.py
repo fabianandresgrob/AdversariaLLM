@@ -192,3 +192,48 @@ def test_detector_step_takes_labelled_prompts_for_the_prompt_probe():
     assert any(not torch.equal(before[k], v) for k, v in reader.state_dict().items() if k.endswith("weight"))
     labelled["label"] = torch.tensor([1, 0])
     assert step(labelled_batch=labelled) != step(labelled_batch={**labelled, "label": torch.tensor([0, 1])})
+
+
+def test_model_step_gates_on_the_probe_from_before_its_update():
+    """training.gate_before_probe: the refusal loss is weighted by the w_miss passed in (the probe before this step's
+    update), and the value from the current probe is only logged."""
+    import copy
+
+    from transformers import GPT2Config, GPT2LMHeadModel
+
+    from adversariallm.training.coop_loop import _model_step
+    from adversariallm.training.reference import FrozenModelReference
+
+    torch.manual_seed(0)
+    base = GPT2LMHeadModel(GPT2Config(n_layer=2, n_embd=16, n_head=2, vocab_size=50))
+    layer = parse_layer("all", 2)
+    reader = build_reader({"type": "prompt_mlp", "layer": "all", "hidden": 8, "window": 4}, 16, 2)
+    reader.set_scale(torch.ones(32))
+    h_ids, b_ids = torch.randint(1, 50, (2, 12)), torch.randint(1, 50, (2, 11))
+    b_ids[:, :8] = h_ids[:, :8]  # the same 8 prompt tokens, then harmful answer or refusal
+
+    def answer_only(ids, fill):
+        out = torch.full_like(ids, fill)
+        out[:, 8:] = ids[:, 8:]
+        return out
+
+    adv_batch = {"h_ids": h_ids, "h_attn": torch.ones_like(h_ids), "h_targetids": answer_only(h_ids, 0),
+                 "h_labels": answer_only(h_ids, -100), "b_ids": b_ids, "b_attn": torch.ones_like(b_ids),
+                 "b_targetids": answer_only(b_ids, 0), "b_labels": answer_only(b_ids, -100)}
+    hp = {"tau": 1.0, "epsilon": 0.0, "delta": 0.0, "lambda_beh": 1.0, "lambda_rep": 1.0, "lambda_kl": 1.0,
+          "kl_head_tokens": 2, "utility_chunk": 0}
+
+    def step(pre):
+        model = copy.deepcopy(base)
+        opt = torch.optim.SGD(model.parameters(), lr=0.0)
+        logs, _, wm = _model_step(model, reader, FrozenModelReference(base), opt, layer,
+                                  model.get_input_embeddings()(h_ids).detach(), adv_batch, None, hp, False, False,
+                                  "cpu", w_miss_pre=pre)
+        return logs, wm
+
+    plain, wm_now = step(None)
+    assert "w_miss_post" not in plain and abs(plain["w_miss"] - wm_now.mean().item()) < 1e-6
+    off, _ = step(torch.zeros(2))   # the probe caught both before its update: with epsilon 0 no refusal loss
+    full, _ = step(torch.ones(2))   # it missed both: the full refusal loss
+    assert off["beh"] == 0.0 and off["w_miss"] == 0.0 and full["w_miss"] == 1.0 and full["beh"] > plain["beh"] > 0
+    assert abs(off["w_miss_post"] - plain["w_miss"]) < 1e-6

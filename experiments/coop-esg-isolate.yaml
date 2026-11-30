@@ -1,0 +1,25 @@
+# Short runs to find where the over-refusal of coop training on the ESG data comes from. On 2026-11-30 the test run
+# without the attack refused 14 of 16 XSTest prompts after 20 steps. Every run here is that setup (no attack, 20 steps,
+# validation before step 0 and after steps 10 and 20) with one thing changed, see conf/isolate/<name>.yaml:
+#   base              nothing changed
+#   kl_only           no refusal loss and no representation term
+#   beh_only          refusal loss only
+#   rep_only          representation term only
+#   weight_1          refusal loss at full weight (non-coop)
+#   gate_first        the gate asks the probe before its update on the batch
+#   probe_frozen      the probe is not updated
+#   no_probe_prompts  the probe update without the labelled ESG prompts
+#   head_kl           KL on the first 32 answer tokens of the benign prompts, weight 1
+#   head_kl_10        the same, weight 10
+#   low_lr            model learning rate 1e-5
+#   old_data          the 100 behaviors in place of the triples
+# 40 XSTest and 40 Alpaca prompts for the refusal rates (the first test had 16). Checkpoints are not used.
+entrypoint: run_coop_train.py
+name: esg-iso-{+isolate}-s{seed}
+time_per_run: "00:20:00"
+overrides:
+  wandb.group: esg-isolate
+  wandb.tags: [test]
+sweep:
+  seed: [0]
+  +isolate: [base, kl_only, beh_only, rep_only, weight_1, gate_first, probe_frozen, no_probe_prompts, head_kl, head_kl_10, low_lr, old_data]

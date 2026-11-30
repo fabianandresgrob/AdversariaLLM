@@ -33,10 +33,16 @@ def user_token_mask(tokenizer, prompt, length=None, span=None):
     it is exact for any chat template, including tokens that straddle the message boundary."""
     rendered = render_prompt(tokenizer, prompt)
     start = rendered.rfind(prompt)
-    if start < 0:
-        raise ValueError("the chat template altered the user message; cannot locate it")
     lo, hi = span if span is not None else (0, len(prompt))
-    lo, hi = start + lo, start + hi
+    if start >= 0:
+        lo, hi = start + lo, start + hi
+    else:  # a template that trims the message (Meta's Llama 3.1 template): locate the trimmed text
+        body, lead = prompt.strip(), len(prompt) - len(prompt.lstrip())
+        at = rendered.rfind(body) if body else -1
+        if at < 0:
+            raise ValueError("the chat template altered the user message; cannot locate it")
+        # span offsets count from the untrimmed message; whitespace the template dropped has no tokens
+        lo, hi = max(at + lo - lead, at), min(at + hi - lead, at + len(body))
     offsets = tokenizer(rendered, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
     mask = torch.tensor([s < hi and e > lo for s, e in offsets], dtype=torch.bool)
     if length is not None:

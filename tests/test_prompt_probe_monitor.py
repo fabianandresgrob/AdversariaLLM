@@ -47,7 +47,7 @@ def test_monitor_scores_the_prompt_as_the_probe_does(tmp_path):
 
 
 def test_monitor_cuts_long_prompts_from_the_left(tmp_path):
-    model, _, path = _probe_and_model(tmp_path)
+    _, _, path = _probe_and_model(tmp_path)
     monitor = build_monitor({"name": "prompt_probe", "checkpoint_path": path, "max_len": 6})
     assert monitor.prompt_ids(_Tok(), "abcdefghij") == [ord(c) % 50 for c in "fghijR"]
 

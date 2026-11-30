@@ -22,7 +22,7 @@ overrides:
   data.probe_prompts: /fast/fgrob/coop-detect/esg_data/probe_train_full.parquet
   data.val_size: 16
   data.val_targets: 4
-  data.val_batch_size: 16
+  data.val_batch_size: 4   # 16 ran out of memory on 80 GB under the attack: ESG prompts have up to 512 tokens
   attack.perturb: user
   attack.target_eot: false
   attack.eps: 0.1

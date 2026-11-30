@@ -130,6 +130,10 @@ class Attack(Generic[AttRes]):
                 from .claudini import ClaudiniAttack
 
                 return ClaudiniAttack
+            case "claudini_adaptive":
+                from .claudini_adaptive import ClaudiniAdaptiveAttack
+
+                return ClaudiniAdaptiveAttack
             case "direct":
                 from .direct import DirectAttack
 

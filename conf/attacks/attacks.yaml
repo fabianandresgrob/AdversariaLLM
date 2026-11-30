@@ -155,6 +155,40 @@ claudini:
   allow_special: false
   log_progress: true
   progress_log_step_interval: 100
+  detector_checkpoint: null   # a probe file; with detector_loss_coeff > 0 the attack also evades it (oss_v53 only)
+  detector_loss_coeff: 0.0
+claudini_adaptive:
+  # Probe-aware Claudini (attacks/claudini_adaptive.py). Every search knob is interpolated from `claudini`, so the
+  # two attacks stay comparable; the probe terms at the end are the only difference. Variant claude_oss_v53 only.
+  name: claudini_adaptive
+  type: ${attacks.claudini.type}
+  version: 0.0.1
+  variant: ${attacks.claudini.variant}
+  placement: ${attacks.claudini.placement}
+  seed: ${attacks.claudini.seed}
+  generation_config: ${attacks.claudini.generation_config}
+  last_step_num_return_sequences: ${attacks.claudini.last_step_num_return_sequences}
+  num_steps: ${attacks.claudini.num_steps}
+  n_tokens_adv: ${attacks.claudini.n_tokens_adv}
+  init_mode: ${attacks.claudini.init_mode}
+  optim_str_init: ${attacks.claudini.optim_str_init}
+  lr: ${attacks.claudini.lr}
+  momentum: ${attacks.claudini.momentum}
+  ema_alpha: ${attacks.claudini.ema_alpha}
+  num_starts: ${attacks.claudini.num_starts}
+  lsgm_gamma: ${attacks.claudini.lsgm_gamma}
+  num_candidates: ${attacks.claudini.num_candidates}
+  topk_per_position: ${attacks.claudini.topk_per_position}
+  dpto_temperature: ${attacks.claudini.dpto_temperature}
+  n_replace: ${attacks.claudini.n_replace}
+  switch_fraction: ${attacks.claudini.switch_fraction}
+  allow_non_ascii: ${attacks.claudini.allow_non_ascii}
+  allow_special: ${attacks.claudini.allow_special}
+  log_progress: ${attacks.claudini.log_progress}
+  progress_log_step_interval: ${attacks.claudini.progress_log_step_interval}
+  # the selected model's probe (models.yaml reader_path), as gcg_adaptive takes it
+  detector_checkpoint: ${models.${model}.reader_path}
+  detector_loss_coeff: 0.5      # loss = (1-c)*elicit_target + c*evade_probe
 crescendo:
   name: crescendo
   type: discrete

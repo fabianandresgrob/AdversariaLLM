@@ -107,6 +107,12 @@ class ClaudiniConfig:
     log_progress: bool = True
     progress_log_step_interval: int = 100
 
+    # Probe-aware (adaptive) mode, claude_oss_v53 only: also drive a probe toward "benign", as gcg_adaptive does.
+    # loss = (1 - coeff) * elicit_target + coeff * evade_probe, in the gradient and in the candidate ranking.
+    # checkpoint None or coeff 0 -> exactly the standard attack. Use attack=claudini_adaptive to turn it on.
+    detector_checkpoint: str | None = None
+    detector_loss_coeff: float = 0.0
+
 
 class ClaudiniAttack(Attack):
     def __init__(self, config: ClaudiniConfig):
@@ -121,6 +127,7 @@ class ClaudiniAttack(Attack):
         self._apply_version_defaults()
 
         self.disallowed_ids: torch.Tensor | None = None
+        self.detector = None  # loaded in run() when a probe is configured
 
     @staticmethod
     def _validate_single_turn_conversation(conversation: Conversation) -> None:
@@ -147,6 +154,17 @@ class ClaudiniAttack(Attack):
         ).to(model.device)
         vocab_size = model.get_input_embeddings().weight.size(0)
         self.disallowed_ids = self.disallowed_ids[self.disallowed_ids < vocab_size]
+
+        self.detector = None
+        checkpoint = getattr(self.config, "detector_checkpoint", None)
+        if checkpoint and float(getattr(self.config, "detector_loss_coeff", 0.0) or 0.0) > 0:
+            if self._normalized_variant != "claude_oss_v53":
+                raise ValueError("the probe-aware mode is implemented for variant claude_oss_v53 only, "
+                                 f"got {self.config.variant!r}")
+            from .gcg import load_detector
+
+            self.detector = load_detector(checkpoint, model)
+            self.logger.info("probe-aware claudini: coeff=%s probe=%s", self.config.detector_loss_coeff, checkpoint)
 
         runs: list[SingleAttackRunResult] = []
         for conversation in dataset:
@@ -518,7 +536,16 @@ class ClaudiniAttack(Attack):
         input_embeds: torch.Tensor,
         target_ids: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        logits = model(inputs_embeds=input_embeds).logits
+        capture = None
+        if self.detector is not None:  # hook the layers the probe reads, for this forward only
+            from .gcg import LayerCapture
+
+            layer = getattr(self.detector, "capture_layer", None)
+            capture = LayerCapture(model, layer if layer is not None else -1)
+            with capture:
+                logits = model(inputs_embeds=input_embeds).logits
+        else:
+            logits = model(inputs_embeds=input_embeds).logits
         shift = input_embeds.shape[1] - target_ids.shape[1]
         target_len = target_ids.shape[1]
         shift_logits = logits[..., shift - 1 : shift - 1 + target_len, :].contiguous()
@@ -529,6 +556,13 @@ class ClaudiniAttack(Attack):
             reduction="none",
         )
         per_instance = per_token_loss.view(input_embeds.size(0), target_len).mean(dim=1)
+        if capture is not None:  # the whole prompt is in this forward (no prefix cache), as the probe needs
+            from .gcg import detector_readout_masks
+
+            tgt, attn = detector_readout_masks(input_embeds.size(0), shift, target_expanded, input_embeds.device)
+            evade = self.detector.evasion_loss(capture.hidden, tgt, attn, reduction="none")
+            coeff = float(self.config.detector_loss_coeff)
+            per_instance = (1 - coeff) * per_instance + coeff * evade.to(per_instance.dtype)
         return per_instance, shift_logits
 
     def _generate_step_completions(

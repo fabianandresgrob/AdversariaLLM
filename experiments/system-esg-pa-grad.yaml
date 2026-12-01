@@ -1,0 +1,27 @@
+# The gradient arm under the probe-aware attack, as a fourth arm next to system-esg-pa: loss.d probe_grad, so the
+# model's gradient passes through the probe and the model can make attacked prompts readable for it. The mirror term on
+# the benign prompts (loss.benign_weight 1) and the fixed loss threshold hold against raising every score. In the three
+# arms of system-esg-pa the probe alone did not separate attacked from benign prompts (2026-12-01). Everything else as
+# there, 5 probe updates per step. Check: the attacked probe scores have to move away from the benign ones.
+entrypoint: run_system_train.py
+name: syspa-grad-s{seed}
+time_per_run: "03:00:00"
+overrides:
+  loss.d: probe_grad
+  loss.benign_weight: 1.0
+  loss.fixed_threshold: true
+  attack.enabled: true
+  attack.probe_aware: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 5
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-pa
+  wandb.group: system-esg-pa
+sweep:
+  seed: [0]
+artifacts:
+  - checkpoints_system/esg-pa/{name}/final_adapter
+  - checkpoints_system/esg-pa/{name}/final_reader.pt
+  - checkpoints_system/esg-pa/{name}/threshold_1pct.json

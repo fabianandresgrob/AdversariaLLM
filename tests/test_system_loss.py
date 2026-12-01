@@ -224,3 +224,30 @@ def test_loss_threshold_stays_at_its_first_value_when_fixed():
     assert loss_threshold(None, -2.7, fixed=True) == -2.7 and loss_threshold(None, -2.7, fixed=False) == -2.7
     assert loss_threshold(-2.7, -8.5, fixed=True) == -2.7
     assert loss_threshold(-2.7, -8.5, fixed=False) == -8.5
+
+
+def test_gradient_arm_runs_on_prompts_from_the_probe_aware_attack():
+    """The setting of system-esg-pa-grad: the attack also evades the probe, then the model step lets the gradient
+    through the probe and adds the mirror term. The probe itself gets no gradient in the model step."""
+    from adversariallm.training.attacks import ContinuousEmbeddingAttack
+    from adversariallm.training.coop_loop import _adv_embeds
+    from adversariallm.training.system_loop import model_step
+    from tests.test_training_attack import _Tok
+
+    model, reader, ref, layer, batch, benign, hp = _tiny_setup()
+    attack = ContinuousEmbeddingAttack(model.get_input_embeddings().weight, None, _Tok(), iters=3, eps=1.0, lr=0.1,
+                                       detector_loss_coeff=0.5, detector_layer=layer, target_eot=False, perturb="all")
+    params = list(model.parameters())
+    for p in params + list(reader.parameters()):
+        p.requires_grad_(False)  # as in the loop: the attack only optimizes the perturbation
+    clean = model.get_input_embeddings()(batch["h_ids"]).detach()
+    adv = _adv_embeds(attack, model, batch, reader=reader, use_detector=True)
+    assert float((adv - clean).abs().max()) > 0 and attack.last_detector_loss is not None
+    for p in params:
+        p.requires_grad_(True)
+    opt = torch.optim.SGD(params, lr=0.0)
+    logs = model_step(model, reader, ref, opt, layer, adv, batch, benign,
+                      {**hp, "d": "probe_grad", "benign_weight": 1.0, "lambda_kl": 1.0})
+    assert all(math.isfinite(logs[k]) for k in ("sys", "r", "d", "benign", "d_benign", "kl"))
+    assert sum(float(p.grad.norm()) for p in params if p.grad is not None) > 0
+    assert all(p.grad is None for p in reader.parameters())

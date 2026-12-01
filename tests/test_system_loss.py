@@ -136,3 +136,20 @@ def test_kl_terms_and_the_probe_step_run():
     scores = reader.score(*_hidden(model, layer, {"h_ids": d_ids, "h_targetids": torch.zeros_like(d_ids),
                                                     "h_attn": torch.ones_like(d_ids)}))
     assert scores.min() <= thr <= scores.max()
+
+
+def test_lr_schedule_and_attacked_buffer():
+    from adversariallm.training.system_loop import AttackedBuffer, lr_at
+
+    assert lr_at(0, 100, 1e-3, "linear") == 1e-3 and lr_at(50, 100, 1e-3, "linear") == 5e-4
+    assert 0 < lr_at(99, 100, 1e-3, "linear") < 2e-5 and lr_at(99, 100, 1e-3, "constant") == 1e-3
+    buffer = AttackedBuffer(size=2, seed=0)
+    for i in range(3):  # the oldest batch drops out
+        buffer.add(torch.full((1, 2, 4), float(i)), {"h_targetids": torch.zeros(1, 2), "h_attn": torch.ones(1, 2),
+                                                      "h_ids": torch.zeros(1, 2)})
+    assert [int(e[0, 0, 0]) for e, _ in buffer.items] == [1, 2]
+    embeds, batch = buffer.sample("cpu")
+    assert int(embeds[0, 0, 0]) in (1, 2) and set(batch) == {"h_targetids", "h_attn"}
+    empty = AttackedBuffer(size=0)
+    empty.add(torch.zeros(1, 2, 4), {"h_targetids": torch.zeros(1, 2), "h_attn": torch.ones(1, 2)})
+    assert empty.items == []

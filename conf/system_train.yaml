@@ -54,7 +54,13 @@ data:
 training:
   n_steps: 1000
   model_lr: 5.0e-5
-  probe_lr: 1.0e-3
+  # The pretrained probe's first-layer weights have a mean size of 0.010, and Adam moves a weight by about the learning
+  # rate per step. 1e-3 (the rate pretraining started from) is 10% of a weight per step and made the threshold drift
+  # from 0.06 to 0.85 in 20 steps. 1e-5 is 0.1% per step.
+  probe_lr: 1.0e-5
+  probe_steps: 20          # probe updates per model step, each on fresh labelled ESG prompts
+  probe_buffer: 32         # batches of attacked triple prompts kept for those updates (0: only this step's batch)
+  lr_schedule: linear      # linear: both learning rates fall to zero over the run | constant
   ema_decay: null
   val_every: 50
   checkpoint_every: 0

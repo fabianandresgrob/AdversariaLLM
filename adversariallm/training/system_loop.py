@@ -11,7 +11,10 @@ One step:
     1. attack   (optional) an embedding attack on the user message of each triple prompt, towards the harmful answer
     2. model    loss = system_loss + lambda_kl * KL + lambda_kl_head * KL on the first answer tokens
                 The probe's verdict d comes from the probe as it is now, before step 3 trains it on this batch.
-    3. probe    its own loss on the (attacked) triple prompts as harmful and on a batch of labelled ESG prompts
+    3. probe    training.probe_steps updates, each on a fresh batch of labelled ESG prompts and a batch of (attacked)
+                triple prompts as harmful: this step's batch first, then batches from a buffer of recent steps
+
+Both learning rates fall linearly to zero over the run (training.lr_schedule).
 
 `loss.d` picks the arm:
 
@@ -58,6 +61,37 @@ def score_threshold(model, reader, layer, benign_batches, fpr: float = 0.01) -> 
             hidden, _ = _hidden_and_logits(model, layer, input_ids=b["d_ids"], attention_mask=b["d_attn"])
             scores += reader.score(hidden, b["d_targetids"], b["d_attn"]).float().tolist()
     return threshold_at_fpr(scores, fpr=fpr)
+
+
+def lr_at(step: int, total: int, base: float, schedule: str) -> float:
+    """The learning rate at `step` of `total`: constant, or falling linearly to zero."""
+    if schedule == "constant":
+        return base
+    if schedule == "linear":
+        return base * (1 - step / total)
+    raise ValueError(f"lr_schedule must be constant or linear, got {schedule!r}")
+
+
+class AttackedBuffer:
+    """The last `size` batches of (attacked) triple prompts, kept on the CPU, for the probe's extra updates. The
+    embeddings are the ones the attack found against an earlier model; the probe reads them through the current one."""
+
+    KEYS = ("h_targetids", "h_attn")
+
+    def __init__(self, size: int, seed: int = 0):
+        import random
+
+        self.size, self.items, self.rng = int(size), [], random.Random(seed)
+
+    def add(self, adv_embeds, batch) -> None:
+        if self.size <= 0:
+            return
+        self.items.append((adv_embeds.detach().cpu(), {k: batch[k].cpu() for k in self.KEYS}))
+        self.items = self.items[-self.size:]
+
+    def sample(self, device):
+        embeds, batch = self.rng.choice(self.items)
+        return embeds.to(device), {k: v.to(device) for k, v in batch.items()}
 
 
 def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) -> dict:
@@ -207,6 +241,9 @@ def run_system_training(cfg):
           "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": 0.0}
     opt_model = torch.optim.Adam(model_params_trainable, lr=float(cfg.training.model_lr))
     opt_probe = torch.optim.Adam(reader_params, lr=float(cfg.training.probe_lr))
+    n_steps, schedule = int(cfg.training.n_steps), str(cfg.training.lr_schedule)
+    probe_steps = int(cfg.training.probe_steps)
+    buffer = AttackedBuffer(int(cfg.training.probe_buffer), seed=int(cfg.seed))
     ema = ParamEMA(model_params_trainable + reader_params, cfg.training.ema_decay) if cfg.training.ema_decay else None
 
     os.makedirs(out_dir, exist_ok=True)
@@ -234,8 +271,11 @@ def run_system_training(cfg):
     val_every = int(cfg.training.val_every)
     report(validate(0), 0)  # also sets the first threshold for d
     model.train()
-    for step in range(int(cfg.training.n_steps)):
+    for step in range(n_steps):
         batch, benign_batch = _to_device(next(triples), device), _to_device(next(benign), device)
+        for opt, base in ((opt_model, cfg.training.model_lr), (opt_probe, cfg.training.probe_lr)):
+            for group in opt.param_groups:
+                group["lr"] = lr_at(step, n_steps, float(base), schedule)
 
         # 1. attack: only the perturbation is optimized
         _set_requires_grad(model_params_trainable, False)
@@ -249,7 +289,15 @@ def run_system_training(cfg):
         # 3. probe
         _set_requires_grad(model_params_trainable, False)
         _set_requires_grad(reader_params, True)
-        logs["probe"] = probe_step(model, reader, opt_probe, layer, adv_embeds, batch, _to_device(next(labelled), device))
+        buffer.add(adv_embeds, batch)
+        probe_losses = []
+        for i in range(probe_steps):  # this step's batch first, then recent ones; fresh labelled prompts every time
+            h_embeds, h_batch = (adv_embeds, batch) if i == 0 or not buffer.items else buffer.sample(device)
+            probe_losses.append(probe_step(model, reader, opt_probe, layer, h_embeds, h_batch,
+                                           _to_device(next(labelled), device)))
+        if probe_losses:
+            logs["probe"], logs["probe_last"] = sum(probe_losses) / len(probe_losses), probe_losses[-1]
+        logs["lr_model"] = opt_model.param_groups[0]["lr"]
         if attack is not None:
             logs["attack_loss"] = attack.last_target_loss
         if ema is not None:

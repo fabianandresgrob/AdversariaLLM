@@ -25,6 +25,8 @@ loss:
   k: 32                # the first k tokens of the refusal and of the harmful answer are compared
   temperature: 1.0     # of r = sigmoid((l_ref - l_harm) / temperature)
   temperature_d: 1.0   # of d = sigmoid((score - threshold) / temperature_d); the threshold flags 1% of Alpaca
+  fixed_threshold: true  # true: the loss keeps the threshold measured before training. false (runs before 2026-12-01):
+                         # it follows the Alpaca scores at every validation. The reported threshold always follows them
   refusal_floor: 0.0   # weight of a plain refusal loss on top, if the model hands everything to the probe
   benign_weight: 1.0   # probe_grad only: weight of -log(1 - d) on the benign prompts, same threshold and temperature.
                        # 0 is the arm without it, which raised the probe's score on everything (system-esg-200)

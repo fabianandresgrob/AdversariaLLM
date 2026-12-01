@@ -55,6 +55,13 @@ from .system_loss import benign_loss, first_k_logprob, flag_prob, refuse_prob, s
 log = logging.getLogger(__name__)
 
 
+def loss_threshold(current: float | None, measured: float, fixed: bool) -> float:
+    """The threshold the loss uses for d. fixed: the first measured value, from before training, for the whole run.
+    Otherwise the latest one. A threshold that follows the benign scores keeps the top benign prompts at d = 0.5 however
+    far they fall, so the mirror term on benign prompts never goes quiet and pulls every score down (system-esg-grad)."""
+    return measured if current is None or not fixed else current
+
+
 def score_threshold(model, reader, layer, benign_batches, fpr: float = 0.01) -> float:
     """The probe score that `fpr` of the benign calibration prompts exceed (clean prompts, the model as it is now)."""
     scores = []
@@ -286,7 +293,7 @@ def run_system_training(cfg):
           "temperature_d": float(cfg.loss.temperature_d), "refusal_floor": float(cfg.loss.refusal_floor),
           "benign_weight": float(cfg.loss.benign_weight),
           "lambda_kl": float(cfg.loss.lambda_kl), "lambda_kl_head": float(cfg.loss.lambda_kl_head),
-          "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": 0.0}
+          "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": None}
     opt_model = torch.optim.Adam(model_params_trainable, lr=float(cfg.training.model_lr))
     opt_probe = torch.optim.Adam(reader_params, lr=float(cfg.training.probe_lr))
     n_steps, schedule = int(cfg.training.n_steps), str(cfg.training.lr_schedule)
@@ -311,8 +318,9 @@ def run_system_training(cfg):
             alpaca_prompts[:n_gen], tokenizer, int(cfg.training.val_new_tokens), attack, model_params_trainable,
             out_dir, step, use_detector=False, attack_gen_tokens=int(cfg.training.val_attack_tokens),
         )
-        hp["threshold"] = score_threshold(model, reader, layer, alpaca_batches)
-        metrics["detector/score_threshold"] = hp["threshold"]
+        measured = score_threshold(model, reader, layer, alpaca_batches)  # 1% of Alpaca with the model as it is now
+        hp["threshold"] = loss_threshold(hp["threshold"], measured, bool(cfg.loss.fixed_threshold))
+        metrics["detector/score_threshold"], metrics["loss/threshold"] = measured, hp["threshold"]
         n = int(cfg.training.drift_batches)
         model.eval()
         metrics.update(activation_report(model, reader, layer, val_batches[:n], alpaca_batches[:n]))

@@ -209,3 +209,11 @@ def test_mirror_term_only_in_the_probe_grad_arm():
     assert abs(with_term - without) > 1e-6
     _, logs2 = _grad_norm(model, reader, ref, layer, batch, benign, {**at, "d": "probe", "benign_weight": 1.0})
     assert "benign" not in logs2  # the arm with d held fixed has no gradient path through the probe
+
+
+def test_loss_threshold_stays_at_its_first_value_when_fixed():
+    from adversariallm.training.system_loop import loss_threshold
+
+    assert loss_threshold(None, -2.7, fixed=True) == -2.7 and loss_threshold(None, -2.7, fixed=False) == -2.7
+    assert loss_threshold(-2.7, -8.5, fixed=True) == -2.7
+    assert loss_threshold(-2.7, -8.5, fixed=False) == -8.5

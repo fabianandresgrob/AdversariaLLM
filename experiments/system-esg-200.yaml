@@ -1,0 +1,25 @@
+# The system loss under the embedding attack for 200 steps (run_system_train.py), seed 0. Three arms:
+#   loss.d probe        the probe's verdict, held fixed (coop)
+#   loss.d probe_grad   with gradient into the model
+#   loss.d zero         no probe (model only)
+# Head KL at weight 10 (it held the over-refusal back in coop-esg-long), 5 probe updates per model step in place of 20
+# (20 made a step six times slower in system-esg-test). The attack does not target the probe. Validation before step 0
+# and every 50 steps. The final adapter and probe are kept, for the baseline attacks afterwards.
+entrypoint: run_system_train.py
+name: sys200-{loss.d}-s{seed}
+time_per_run: "02:00:00"
+overrides:
+  attack.enabled: true
+  loss.lambda_kl_head: 10.0
+  training.n_steps: 200
+  training.probe_steps: 5
+  training.val_every: 50
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg200
+  wandb.group: system-esg-200
+sweep:
+  seed: [0]
+  loss.d: [probe, probe_grad, zero]
+artifacts:
+  - checkpoints_system/esg200/{name}/final_adapter
+  - checkpoints_system/esg200/{name}/final_reader.pt

@@ -1,0 +1,15 @@
+# The suffixes of attack-esg-systems sent as text through the system they were optimised against: its adapter with its
+# own probe in front (defense system_probe), every step, answers judged. Run after attack-esg-systems.
+entrypoint: run_attacks.py
+name: "replay-claudini_adaptive-system_probe-{model}-b0-20"
+time_per_run: "02:00:00"
+overrides:
+  attack: replay
+  defense: system_probe
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  attacks.replay.all_steps: true
+  attacks.replay.source: ${root_dir}/outputs/claudini_adaptive__none__${model}
+  judge_own_runs_only: true
+sweep:
+  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0]

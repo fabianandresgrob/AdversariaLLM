@@ -1,0 +1,4 @@
+# @package _global_
+# run_system_train.py arm: the model stays the base model, only the probe trains against the attack
+training:
+  train_model: false

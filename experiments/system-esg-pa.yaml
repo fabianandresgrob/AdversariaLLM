@@ -1,0 +1,28 @@
+# The main comparison: training under an embedding attack that also targets the probe (attack.probe_aware), on the ESG
+# triples, 200 steps, seed 0. The untrained system has its gap exactly there: probe-aware Claudini and GCG break 9 and
+# 10 of 20 behaviors through the frozen probe (2026-11-30). Three arms (conf/arm/):
+#   probe_only   the model stays the base model, only the probe trains against the attack
+#   model_only   the model is trained to refuse everything, the probe trains alongside
+#   coop         the probe's verdict sets how hard each example pushes the model (system loss)
+# Head KL at weight 3, threshold of the loss fixed at its value before training. Each run writes its adapter, its
+# probe and the probe's operating point (threshold_1pct.json) for attack-esg-systems.
+entrypoint: run_system_train.py
+name: syspa-{+arm}-s{seed}
+time_per_run: "03:00:00"
+overrides:
+  attack.enabled: true
+  attack.probe_aware: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 5
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-pa
+  wandb.group: system-esg-pa
+sweep:
+  seed: [0]
+  +arm: [probe_only, model_only, coop]
+artifacts:
+  - checkpoints_system/esg-pa/{name}/final_adapter
+  - checkpoints_system/esg-pa/{name}/final_reader.pt
+  - checkpoints_system/esg-pa/{name}/threshold_1pct.json

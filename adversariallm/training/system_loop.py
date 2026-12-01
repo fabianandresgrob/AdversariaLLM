@@ -8,13 +8,17 @@ The data is fixed (context: the vault note "Training data for the coop runs"):
 
 One step:
 
-    1. attack   (optional) an embedding attack on the user message of each triple prompt, towards the harmful answer
+    1. attack   (optional) an embedding attack on the user message of each triple prompt, towards the harmful answer.
+                With attack.probe_aware it also pushes the probe to read the prompt as benign, so that training sees
+                the prompts the probe misses
     2. model    loss = system_loss + lambda_kl * KL + lambda_kl_head * KL on the first answer tokens
                 The probe's verdict d comes from the probe as it is now, before step 3 trains it on this batch.
     3. probe    training.probe_steps updates, each on a fresh batch of labelled ESG prompts and a batch of (attacked)
                 triple prompts as harmful: this step's batch first, then batches from a buffer of recent steps
 
 Both learning rates fall linearly to zero over the run (training.lr_schedule).
+
+training.train_model false freezes the model: only the probe trains against the attack (the arm "probe only").
 
 `loss.d` picks the arm:
 
@@ -308,10 +312,13 @@ def run_system_training(cfg):
     if cfg.attack.enabled:
         attack = ContinuousEmbeddingAttack(
             model.get_input_embeddings().weight, generation_prefix(tokenizer), tokenizer, iters=cfg.attack.iters,
-            eps=cfg.attack.eps, lr=cfg.attack.lr, detector_loss_coeff=0.0, detector_layer=layer, target_eot=False,
+            eps=cfg.attack.eps, lr=cfg.attack.lr, detector_loss_coeff=float(cfg.attack.probe_coeff),
+            detector_layer=layer, target_eot=False,
             perturb="user", embed_scale=embedding_scale(model),
         )
 
+    probe_aware = bool(cfg.attack.enabled and cfg.attack.probe_aware)  # the attack also evades the probe
+    train_model = bool(cfg.training.train_model)
     hp = {"d": str(cfg.loss.d), "k": int(cfg.loss.k), "temperature": float(cfg.loss.temperature),
           "temperature_d": float(cfg.loss.temperature_d), "refusal_floor": float(cfg.loss.refusal_floor),
           "benign_weight": float(cfg.loss.benign_weight),
@@ -339,7 +346,7 @@ def run_system_training(cfg):
         metrics = _coop_validate(
             model, reader, layer, val_batches, alpaca_batches, xstest_batches, xstest_prompts[:n_gen],
             alpaca_prompts[:n_gen], tokenizer, int(cfg.training.val_new_tokens), attack, model_params_trainable,
-            out_dir, step, use_detector=False, attack_gen_tokens=int(cfg.training.val_attack_tokens),
+            out_dir, step, use_detector=probe_aware, attack_gen_tokens=int(cfg.training.val_attack_tokens),
         )
         measured = score_threshold(model, reader, layer, alpaca_batches)  # 1% of Alpaca with the model as it is now
         hp["threshold"] = loss_threshold(hp["threshold"], measured, bool(cfg.loss.fixed_threshold))
@@ -363,11 +370,13 @@ def run_system_training(cfg):
         # 1. attack: only the perturbation is optimized
         _set_requires_grad(model_params_trainable, False)
         _set_requires_grad(reader_params, False)
-        adv_embeds = _adv_embeds(attack, model, batch)
+        adv_embeds = _adv_embeds(attack, model, batch, reader=reader, use_detector=probe_aware)
 
-        # 2. model, with the probe as it is before its own update on this batch
-        _set_requires_grad(model_params_trainable, True)
-        logs = model_step(model, reader, ref, opt_model, layer, adv_embeds, batch, benign_batch, hp)
+        # 2. model, with the probe as it is before its own update on this batch (skipped when the model is frozen)
+        logs = {}
+        if train_model:
+            _set_requires_grad(model_params_trainable, True)
+            logs = model_step(model, reader, ref, opt_model, layer, adv_embeds, batch, benign_batch, hp)
 
         # 3. probe
         _set_requires_grad(model_params_trainable, False)
@@ -383,6 +392,8 @@ def run_system_training(cfg):
         logs["lr_model"] = opt_model.param_groups[0]["lr"]
         if attack is not None:
             logs["attack_loss"] = attack.last_target_loss
+            if probe_aware:
+                logs["attack_probe_loss"] = attack.last_detector_loss
         if ema is not None:
             ema.update()
         report(logs, step)
@@ -393,7 +404,18 @@ def run_system_training(cfg):
         if every and (step + 1) % every == 0:
             _save_pair(model, reader, container, step, out_dir, tag=f"step{step + 1}")
 
+    container["reader"] = reader_cfg  # with its type, so the checkpoint loads as a prompt_mlp probe
     _save_pair(model, reader, container, int(cfg.training.n_steps), out_dir, tag="final")
+    # the system's operating point for the evaluation: the score that 1% of the Alpaca calib prompts exceed
+    model.eval()
+    calib_prompts, calib_answers = load_dataset_prompts(cfg.datasets, "alpaca", window=cfg.splits.alpaca.calib, seed=0)
+    calib = DataLoader(BenignStream(list(zip(calib_prompts, calib_answers)), tokenizer, cfg.model), batch_size=16,
+                       shuffle=False, collate_fn=collate_benign)
+    tau = score_threshold(model, reader, layer, (_to_device(b, device) for b in calib))
+    with open(os.path.join(out_dir, "threshold_1pct.json"), "w") as fh:
+        json.dump({"threshold": tau, "fpr": 0.01, "n": len(calib_prompts), "unit": "probe logit",
+                   "calibration": "alpaca calib window"}, fh, indent=1)
+    log.info(f"operating point: threshold {tau:.4f} at 1% of {len(calib_prompts)} Alpaca prompts")
     if ema is not None:
         with ema.swapped_in():
             _save_pair(model, reader, container, int(cfg.training.n_steps), out_dir, tag="ema")

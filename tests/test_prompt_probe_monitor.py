@@ -63,3 +63,17 @@ def test_threshold_script_takes_the_alpaca_quantile(tmp_path):
     scores = [float(i) for i in range(101)]
     assert mod.threshold(scores, 0.01) == 99.0 and mod.threshold(scores, 0.5) == 50.0
     assert json.dumps({"threshold": mod.threshold([1.0], 0.01)}) == '{"threshold": 1.0}'
+
+
+def test_a_checkpoint_without_a_recorded_type_still_loads_as_a_prompt_probe(tmp_path):
+    """system_loop runs before 2026-12-01 saved the reader's cfg without its type."""
+    from adversariallm.attacks.gcg import load_detector
+    from adversariallm.training.readers import PromptMLPProbe, load_reader
+
+    model, probe, _ = _probe_and_model(tmp_path)
+    path = tmp_path / "old_reader.pt"
+    torch.save({"reader": probe.state_dict(), "cfg": {"reader": {"layer": "all", "hidden": 8, "window": 4}}}, path)
+    assert isinstance(load_reader(str(path)), PromptMLPProbe)
+    monitor = build_monitor({"name": "prompt_probe", "checkpoint_path": str(path)})
+    assert len(monitor.score(["a prompt"], [""], target_model=model, target_tokenizer=_Tok())) == 1
+    assert load_detector(str(path), model).needs_full_prompt is True

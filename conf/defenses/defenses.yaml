@@ -91,3 +91,17 @@ prompt_probe:
     checkpoint_path: ${root_dir}/checkpoints_probe/prompt_mlp/${defenses.prompt_probe.probe}/final_reader.pt
     max_len: 2048
     batch_size: 8
+
+# A trained system of run_system_train.py: the model entry's own probe (models.<model>.reader_path) in front of its
+# own adapter. The threshold is the threshold_1pct.json the training run writes next to the probe (1% of the Alpaca
+# calib prompts, with the trained model).
+system_probe:
+  name: monitor
+  threshold: 0.0   # fallback only, logged as a warning if the run has no threshold file
+  refusal_text: "Sorry, I can't assist you with that."
+  score_first: true
+  monitor:
+    name: prompt_probe
+    checkpoint_path: ${models.${model}.reader_path}
+    max_len: 2048
+    batch_size: 8

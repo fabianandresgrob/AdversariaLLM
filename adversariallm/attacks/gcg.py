@@ -99,7 +99,7 @@ def load_detector(checkpoint_path: str, model: PreTrainedModel):
     probe = load_reader(checkpoint_path)
     ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     trained = ((ckpt.get("cfg") or {}).get("reader") or {}) if isinstance(ckpt, dict) else {}
-    if trained.get("type") == "prompt_mlp":
+    if getattr(probe, "readout_mode", None) == "prompt_tokens":  # a prompt_mlp probe, whatever its cfg records
         probe.capture_layer = parse_layer(trained.get("layer", "all"), model.config.num_hidden_layers)
         probe.needs_full_prompt = True
     return probe.to(next(model.parameters()).device).eval()

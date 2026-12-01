@@ -36,6 +36,8 @@ loss:
 
 attack:
   enabled: false       # embedding attack on the user message, towards the first data.target_tokens of the harmful answer
+  probe_aware: false   # true: the attack also makes the probe read the prompt as benign
+  probe_coeff: 0.5     # probe_aware only: attack loss = (1 - c) * elicit the answer + c * evade the probe
   iters: 50
   eps: 0.1
   lr: 0.01
@@ -57,6 +59,7 @@ data:
 
 training:
   n_steps: 1000
+  train_model: true        # false: the model stays the base model, only the probe trains (arm "probe only")
   model_lr: 5.0e-5
   # The pretrained probe's first-layer weights have a mean size of 0.010, and Adam moves a weight by about the learning
   # rate per step. 1e-3 (the rate pretraining started from) is 10% of a weight per step and made the threshold drift

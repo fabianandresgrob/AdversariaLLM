@@ -1,0 +1,4 @@
+# @package _global_
+# run_system_train.py arm: the model is trained to refuse everything (d = 0); the probe trains alongside, outside the loss
+loss:
+  d: zero

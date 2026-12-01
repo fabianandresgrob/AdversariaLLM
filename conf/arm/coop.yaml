@@ -1,0 +1,4 @@
+# @package _global_
+# run_system_train.py arm: the probe's verdict, held fixed, sets how hard each example pushes the model
+loss:
+  d: probe

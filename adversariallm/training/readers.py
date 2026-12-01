@@ -422,7 +422,7 @@ def load_reader(checkpoint_path: str, readout: str | None = None, readout_k: int
     is_pair = isinstance(ckpt, dict) and "reader" in ckpt
     state = ckpt["reader"] if is_pair else ckpt
     trained = ((ckpt.get("cfg") or {}).get("reader") or {}) if is_pair else {}
-    if trained.get("type") == "prompt_mlp":
+    if trained.get("type") == "prompt_mlp" or "W1.weight" in state:  # system_loop runs before 2026-12-01 saved no type
         reader: Reader = PromptMLPProbe(state["W1.weight"].shape[1], hidden=state["W1.weight"].shape[0],
                                         window=trained.get("window") or DEFAULT_RESPONSE_WINDOW)
     elif trained.get("type") == "dual":

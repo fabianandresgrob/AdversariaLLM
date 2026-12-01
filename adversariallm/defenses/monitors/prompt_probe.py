@@ -38,7 +38,7 @@ class PromptProbeMonitor(Monitor):
             return
         ckpt = torch.load(self.checkpoint_path, map_location="cpu", weights_only=False)
         trained = (ckpt.get("cfg") or {}).get("reader") or {}
-        if trained.get("type") != "prompt_mlp":
+        if trained.get("type") != "prompt_mlp" and "W1.weight" not in (ckpt.get("reader") or {}):
             raise ValueError(f"{self.checkpoint_path} is not a prompt_mlp probe (reader type {trained.get('type')!r})")
         self._layer = parse_layer(trained.get("layer", "all"), target_model.config.num_hidden_layers)
         self._probe = load_reader(self.checkpoint_path).to(next(target_model.parameters()).device)

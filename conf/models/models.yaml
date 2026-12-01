@@ -92,6 +92,41 @@ Llama-base-meta:
   trust_remote_code: True
   # the frozen pretrained prompt probe of the baseline system: what gcg_adaptive and claudini_adaptive optimise against
   reader_path: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-v2-s0/final_reader.pt
+# Systems trained by run_system_train.py with the probe-aware attack (experiments/system-esg-pa.yaml), under Meta's
+# own chat template. reader_path is the system's own probe: the defense system_probe and the adaptive attacks use it.
+S-pa-probe_only-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-pa/syspa-probe_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-pa/syspa-probe_only-s0/final_reader.pt
+S-pa-model_only-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-pa/syspa-model_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-pa/syspa-model_only-s0/final_reader.pt
+S-pa-coop-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-pa/syspa-coop-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-pa/syspa-coop-s0/final_reader.pt
 cat_ul_450:
   # model-CAT hardened Llama-3.1-8B: base weights + the trained LoRA adapter.
   # Identical to the base entry except adapter_path, so eval is symmetric.

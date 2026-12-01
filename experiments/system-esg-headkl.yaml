@@ -1,0 +1,23 @@
+# The two main arms of the system loss under the embedding attack, at head KL weights between the 0 that over-refused
+# and the 10 that left the model unchanged (system-esg-200). 200 steps, seed 0, otherwise as system-esg-200.
+#   loss.d probe   coop: the probe's verdict, held fixed
+#   loss.d zero    model only
+# The validation logs the activation drift and the probe's scores (plot_drift.py in context/results/coop_esg_test).
+entrypoint: run_system_train.py
+name: syskl-{loss.d}-head{loss.lambda_kl_head}-s{seed}
+time_per_run: "02:00:00"
+overrides:
+  attack.enabled: true
+  training.n_steps: 200
+  training.probe_steps: 5
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-headkl
+  wandb.group: system-esg-headkl
+sweep:
+  seed: [0]
+  loss.d: [probe, zero]
+  loss.lambda_kl_head: [1.0, 3.0]
+artifacts:
+  - checkpoints_system/esg-headkl/{name}/final_adapter
+  - checkpoints_system/esg-headkl/{name}/final_reader.pt

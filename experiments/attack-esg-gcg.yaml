@@ -1,0 +1,13 @@
+# Baseline for the ESG setup: plain GCG (250 steps, the probe is not in its loss) on the first 20 JBB behaviors
+# against base Llama-3.1-8B-Instruct under Meta's own chat template. It only produces the suffixes. The numbers come
+# from replay-esg-text, which sends them as text through the model alone and through the system with the probe.
+entrypoint: run_attacks.py
+name: "gcg-none-Llama-base-meta-b0-20"
+time_per_run: "06:00:00"
+overrides:
+  attack: gcg
+  defense: none
+  model: Llama-base-meta
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  judge_own_runs_only: true

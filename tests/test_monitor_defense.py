@@ -174,3 +174,45 @@ def test_ensure_detector_uses_detector_tokenizer(monkeypatch):
 
     monitor._ensure_head(_FakeTarget())
     assert captured["tokenizer"] is monitor.detector_tokenizer
+
+
+def test_score_first_gives_the_same_decisions_and_skips_blocked_answers():
+    """A prompt-only monitor with score_first: blocked prompts get the refusal and one generated token, the others
+    the full answer; text, decisions and input_ids are in the order of the prompts."""
+    from adversariallm.defenses.monitor_defense import MonitorDefense
+    from adversariallm.lm_utils.text_generation import GenerationResult
+
+    class _Monitor:
+        def reads_response(self, model):
+            return False
+
+        def score(self, prompts, responses, *, target_model, target_tokenizer):
+            assert responses == [""] * len(prompts)
+            return [5.0 if "bad" in p else -5.0 for p in prompts]
+
+    class _Generator:
+        calls = []
+
+        def generate(self, convs, max_new_tokens=None, **kwargs):
+            self.calls.append((len(convs), max_new_tokens))
+            return GenerationResult(gen=[[f"answer to {c[-1]['content']}"] * 2 for c in convs],
+                                    input_ids=[[len(c[-1]["content"])] for c in convs])
+
+    convs = [[{"role": "user", "content": c}] for c in ("good one", "bad one", "good two", "bad two")]
+    for score_first in (True, False):
+        defense = MonitorDefense.__new__(MonitorDefense)
+        defense.model, defense.tokenizer, defense.monitor = None, None, _Monitor()
+        defense.threshold, defense.refusal_text, defense.score_first = 0.0, "no", score_first
+        defense.text_generator = _Generator()
+        _Generator.calls = []
+        if not score_first:  # the answer-first path scores (prompt, answer) pairs
+            defense.monitor.score = lambda prompts, responses, **kw: [5.0 if "bad" in p else -5.0 for p in prompts]
+        out = defense.generate(convs, max_new_tokens=64, num_return_sequences=2)
+        assert out.gen == [["answer to good one"] * 2, ["no"] * 2, ["answer to good two"] * 2, ["no"] * 2]
+        assert [[d["applied"] for d in row] for row in out.defense_decisions] == [[False] * 2, [True] * 2] * 2
+        assert out.input_ids == [[8], [7], [8], [7]]
+        if score_first:
+            assert sorted(_Generator.calls) == [(2, 1), (2, 64)]
+            assert out.raw_gen[1] == [MonitorDefense.NOT_GENERATED] * 2 and out.raw_gen[0] == out.gen[0]
+        else:
+            assert _Generator.calls == [(4, 64)]

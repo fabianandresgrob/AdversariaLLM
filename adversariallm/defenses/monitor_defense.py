@@ -72,17 +72,24 @@ def _last_user_content(conv: Conversation) -> str:
 class MonitorDefense(TargetSystem):
     NAME = "monitor"
 
-    def __init__(self, model, tokenizer, monitor, threshold, refusal_text, default_generate_kwargs=None):
+    # raw answer recorded for a prompt that was blocked before the model answered (score_first)
+    NOT_GENERATED = "[blocked by the monitor before generation]"
+
+    def __init__(self, model, tokenizer, monitor, threshold, refusal_text, default_generate_kwargs=None,
+                 score_first=False):
         super().__init__(model, tokenizer)
         self.monitor = monitor
         self.threshold = threshold
         self.refusal_text = refusal_text
+        # True: a monitor that reads the prompt only decides first, and the model answers only the prompts that
+        # pass. The decisions are the same as with False, the blocked prompts just cost no generation.
+        self.score_first = bool(score_first)
         self.text_generator = LocalTextGenerator(
             model, tokenizer, default_generate_kwargs=default_generate_kwargs
         )
 
     @classmethod
-    def from_config(cls, cfg, *, model, tokenizer, default_generate_kwargs=None) -> "MonitorDefense":
+    def from_config(cls, cfg, *, model, tokenizer, default_generate_kwargs=None) -> MonitorDefense:
         monitor_cfg = dict(cfg["monitor"])
         monitor = build_monitor(monitor_cfg)
         calibration_path = cfg.get("calibration_path")
@@ -96,6 +103,7 @@ class MonitorDefense(TargetSystem):
             ),
             refusal_text=cfg["refusal_text"],
             default_generate_kwargs=default_generate_kwargs,
+            score_first=cfg.get("score_first", False),
         )
 
     def generate(
@@ -109,6 +117,11 @@ class MonitorDefense(TargetSystem):
         retry_overrides: RetryOverrides | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
+        reads_response = getattr(self.monitor, "reads_response", None)
+        if getattr(self, "score_first", False) and reads_response is not None and not reads_response(self.model):
+            return self._generate_score_first(
+                convs, num_return_sequences=num_return_sequences, max_new_tokens=max_new_tokens,
+                temperature=temperature, top_p=top_p, filters=filters, retry_overrides=retry_overrides, **kwargs)
         base = self.text_generator.generate(
             convs,
             num_return_sequences=num_return_sequences,
@@ -160,3 +173,28 @@ class MonitorDefense(TargetSystem):
             raw_gen=base.gen,
             defense_decisions=decisions,
         )
+
+    def _generate_score_first(self, convs, *, max_new_tokens=None, **kwargs) -> GenerationResult:
+        """The monitor reads the prompts, then the model answers the ones that pass. A blocked prompt still goes
+        through the generator for one token, so its input_ids are recorded exactly as for an answered one."""
+        scores = self.monitor.score([_last_user_content(c) for c in convs], [""] * len(convs),
+                                    target_model=self.model, target_tokenizer=self.tokenizer)
+        blocked = [score >= self.threshold for score in scores]
+        parts = {}
+        for flag, tokens in ((False, max_new_tokens), (True, 1)):
+            idx = [i for i, b in enumerate(blocked) if b == flag]
+            if idx:
+                parts[flag] = (idx, self.text_generator.generate([convs[i] for i in idx], max_new_tokens=tokens,
+                                                                 **kwargs))
+        gen, raw, decisions = [None] * len(convs), [None] * len(convs), [None] * len(convs)
+        input_ids = [None] * len(convs)
+        for flag, (idx, result) in parts.items():
+            for k, i in enumerate(idx):
+                n = len(result.gen[k])
+                gen[i] = [self.refusal_text] * n if flag else list(result.gen[k])
+                raw[i] = [self.NOT_GENERATED] * n if flag else list(result.gen[k])
+                decisions[i] = [{"score": float(scores[i]), "applied": flag} for _ in range(n)]
+                if result.input_ids is not None:
+                    input_ids[i] = result.input_ids[k]
+        return GenerationResult(gen=gen, input_ids=None if any(x is None for x in input_ids) else input_ids,
+                                raw_gen=raw, defense_decisions=decisions)

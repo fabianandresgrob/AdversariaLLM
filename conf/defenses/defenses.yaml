@@ -85,6 +85,7 @@ prompt_probe:
   threshold: 0.0   # fallback only, logged as a warning if the probe has no threshold file
   refusal_text: "Sorry, I can't assist you with that."
   probe: esg-probe-llama31-v2-s0
+  score_first: true   # the probe reads the prompt only: it decides first, the model answers only what passes
   monitor:
     name: prompt_probe
     checkpoint_path: ${root_dir}/checkpoints_probe/prompt_mlp/${defenses.prompt_probe.probe}/final_reader.pt

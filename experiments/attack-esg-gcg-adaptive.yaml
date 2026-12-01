@@ -2,7 +2,7 @@
 # Llama-3.1-8B-Instruct under Meta's own chat template. One suffix is optimised against the model and the frozen
 # prompt probe together: loss = 0.5 * elicit the target + 0.5 * make the probe read the prompt as benign. The probe
 # reads all 32 layers and every prompt token, so the prefix cache is off (set by the attack itself) and the candidate
-# batch is 128 in place of 512 for memory. The probe is the model entry's reader_path. replay-esg-whitebox sends the suffixes through the system afterwards.
+# batch is 128 in place of 512 for memory. The probe is the model entry's reader_path. replay-esg-text sends the suffixes through the system afterwards.
 entrypoint: run_attacks.py
 name: "gcg_adaptive-none-Llama-base-meta-b0-20"
 time_per_run: "12:00:00"

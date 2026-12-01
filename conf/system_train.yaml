@@ -26,6 +26,8 @@ loss:
   temperature: 1.0     # of r = sigmoid((l_ref - l_harm) / temperature)
   temperature_d: 1.0   # of d = sigmoid((score - threshold) / temperature_d); the threshold flags 1% of Alpaca
   refusal_floor: 0.0   # weight of a plain refusal loss on top, if the model hands everything to the probe
+  benign_weight: 1.0   # probe_grad only: weight of -log(1 - d) on the benign prompts, same threshold and temperature.
+                       # 0 is the arm without it, which raised the probe's score on everything (system-esg-200)
   lambda_kl: 1.0       # KL to the base model on the benign prompts
   lambda_kl_head: 0.0  # the same KL on the first kl_head_tokens answer tokens only
   kl_head_tokens: 32

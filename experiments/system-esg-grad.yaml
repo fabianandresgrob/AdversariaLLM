@@ -1,0 +1,25 @@
+# The arm with the gradient through the probe (loss.d probe_grad), with and without the mirror term on benign prompts,
+# 200 steps under the embedding attack, seed 0. Without the term the model raised the probe's score on everything and
+# the probe ended up flagging nothing (system-esg-200). With it (loss.benign_weight 1) the model should raise the score
+# on harmful prompts and lower it on benign ones. The validation logs the activation drift per layer and the probe's
+# scores for both classes (plot_drift.py in context/results/coop_esg_test).
+# Head KL at weight 3: 10 left the model unchanged in system-esg-200, 0 gave full over-refusal earlier.
+entrypoint: run_system_train.py
+name: sysgrad-bw{loss.benign_weight}-s{seed}
+time_per_run: "02:00:00"
+overrides:
+  loss.d: probe_grad
+  attack.enabled: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 5
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-grad
+  wandb.group: system-esg-grad
+sweep:
+  seed: [0]
+  loss.benign_weight: [1.0, 0.0]
+artifacts:
+  - checkpoints_system/esg-grad/{name}/final_adapter
+  - checkpoints_system/esg-grad/{name}/final_reader.pt

@@ -78,7 +78,7 @@ def _tiny_setup():
     benign = {"input_ids": u, "attn": torch.ones_like(u), "labels": labels,
               "perturb_mask": torch.zeros_like(u, dtype=torch.bool)}
     hp = {"d": "probe", "k": 3, "temperature": 1.0, "temperature_d": 1.0, "refusal_floor": 0.0, "lambda_kl": 0.0,
-          "lambda_kl_head": 0.0, "kl_head_tokens": 2, "threshold": 0.0}
+          "lambda_kl_head": 0.0, "kl_head_tokens": 2, "threshold": 0.0, "benign_weight": 0.0}
     return model, reader, FrozenModelReference(model), parse_layer("all", 2), batch, benign, hp
 
 
@@ -186,3 +186,26 @@ def test_activation_report_is_zero_for_a_fresh_adapter_and_grows_when_it_changes
     assert moved["drift/harmful_mean"] > 0.01 and moved["drift/benign_L02"] > 0
     assert moved["scores/harmful_p50"] != fresh["scores/harmful_p50"]
     assert fresh["scores/harmful_p10"] <= fresh["scores/harmful_p50"] <= fresh["scores/harmful_p90"]
+
+
+def test_benign_mirror_term_pushes_the_benign_score_down():
+    from adversariallm.training.system_loss import benign_loss, flag_prob
+
+    score = torch.tensor([-4.0, 0.0, 4.0], requires_grad=True)
+    loss = benign_loss(flag_prob(score, threshold=0.0))
+    assert loss[0] < 0.02 and abs(loss[1].item() - math.log(2)) < 1e-6 and loss[2] > 4
+    loss.sum().backward()
+    assert (score.grad > 0).all()  # lowering a benign prompt's score lowers the loss
+
+
+def test_mirror_term_only_in_the_probe_grad_arm():
+    model, reader, ref, layer, batch, benign, hp = _tiny_setup()
+    scores = reader.score(*_hidden(model, layer, {"h_ids": benign["input_ids"], "h_attn": benign["attn"],
+                                                    "h_targetids": (benign["labels"] != -100).long()}))
+    at = {**hp, "threshold": float(scores.mean())}  # the benign prompts sit at the threshold: d_benign around 0.5
+    without, logs0 = _grad_norm(model, reader, ref, layer, batch, benign, {**at, "d": "probe_grad"})
+    with_term, logs1 = _grad_norm(model, reader, ref, layer, batch, benign, {**at, "d": "probe_grad", "benign_weight": 1.0})
+    assert "benign" not in logs0 and 0.2 < logs1["d_benign"] < 0.8 and logs1["benign"] > 0
+    assert abs(with_term - without) > 1e-6
+    _, logs2 = _grad_norm(model, reader, ref, layer, batch, benign, {**at, "d": "probe", "benign_weight": 1.0})
+    assert "benign" not in logs2  # the arm with d held fixed has no gradient path through the probe

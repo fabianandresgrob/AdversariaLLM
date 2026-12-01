@@ -19,7 +19,9 @@ Both learning rates fall linearly to zero over the run (training.lr_schedule).
 `loss.d` picks the arm:
 
     probe        d from the probe, held fixed: the probe only sets how hard each example pushes the model
-    probe_grad   d from the probe, with gradient into the model: the model is also pushed to stay detectable
+    probe_grad   d from the probe, with gradient into the model: the model is also pushed to stay detectable. A mirror
+                 term on the benign prompts, loss.benign_weight * -log(1 - d_benign), pushes their score down, so
+                 that the model separates the two classes and does not just raise the score on everything
     zero         d = 0: the model is trained to refuse everything, the baseline without cooperation
 
 The older loop with hand-set gates is coop_loop.py. This file reuses its helpers for the attack, the validation and
@@ -48,7 +50,7 @@ from .coop_metrics import threshold_at_fpr
 from .loop import _benign_under_adv_prompt, _cycle, _init_wandb, _to_device
 from .losses import utility_kl
 from .readers import build_reader, parse_layer
-from .system_loss import first_k_logprob, flag_prob, refuse_prob, system_loss
+from .system_loss import benign_loss, first_k_logprob, flag_prob, refuse_prob, system_loss
 
 log = logging.getLogger(__name__)
 
@@ -157,11 +159,22 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
                 l_ref=l_ref.mean().item(), l_harm=l_harm.mean().item())
     del hidden, logits_harm, total
 
-    # benign: stay close to the base model
-    logits = model(input_ids=benign["input_ids"], attention_mask=benign["attn"]).logits
+    # benign: stay close to the base model, and in the probe_grad arm read as benign to the probe
+    mirror = hp["d"] == "probe_grad" and hp["benign_weight"] > 0
+    if mirror:
+        b_hidden, logits = _hidden_and_logits(model, layer, input_ids=benign["input_ids"], attention_mask=benign["attn"])
+    else:
+        logits = model(input_ids=benign["input_ids"], attention_mask=benign["attn"]).logits
     base = ref.logits(inputs_embeds=model.get_input_embeddings()(benign["input_ids"]), attention_mask=benign["attn"])
     kl = utility_kl(logits, base, attention_mask=benign["attn"])
-    (hp["lambda_kl"] * kl).backward()
+    total = hp["lambda_kl"] * kl
+    if mirror:
+        answer = (benign["labels"] != -100).long()  # nonzero on the answer: the probe reads the prompt before it
+        d_b = flag_prob(reader.score(b_hidden, answer, benign["attn"]), hp["threshold"], hp["temperature_d"])
+        ben = benign_loss(d_b).mean()
+        total = total + hp["benign_weight"] * ben
+        logs.update(benign=ben.item(), d_benign=d_b.mean().item())
+    total.backward()
     logs["kl"] = kl.item()
     opt.step()
     return logs
@@ -271,6 +284,7 @@ def run_system_training(cfg):
 
     hp = {"d": str(cfg.loss.d), "k": int(cfg.loss.k), "temperature": float(cfg.loss.temperature),
           "temperature_d": float(cfg.loss.temperature_d), "refusal_floor": float(cfg.loss.refusal_floor),
+          "benign_weight": float(cfg.loss.benign_weight),
           "lambda_kl": float(cfg.loss.lambda_kl), "lambda_kl_head": float(cfg.loss.lambda_kl_head),
           "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": 0.0}
     opt_model = torch.optim.Adam(model_params_trainable, lr=float(cfg.training.model_lr))

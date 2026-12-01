@@ -13,6 +13,15 @@ The gradient on the model's margin l_ref - l_harm is scaled by (1 - d) / P: the 
 probe misses, and left alone where the probe flags. There is no hand-set gate and no floor. With d held fixed the probe
 only sets that weight; with the gradient through d the model is also pushed to stay detectable; with d = 0 the loss is
 -log r, the baseline without a probe. (context/next_steps_2026-11-10.md, section 5.2)
+
+With the gradient through d there is a mirror term on every benign prompt x_b:
+
+    d_b    = sigmoid((score(x_b) - threshold) / T_d)   the probe flags the benign prompt
+    loss_b = -log(1 - d_b)
+
+On harmful prompts the model gains by raising the probe's score, on benign prompts by lowering it. Raising the score
+on everything, which the harmful term alone rewards, then costs as much as it gains; what pays is moving the two
+classes apart.
 """
 
 import torch
@@ -42,3 +51,8 @@ def flag_prob(score: torch.Tensor, threshold: float, temperature: float = 1.0) -
 def system_loss(r: torch.Tensor, d: torch.Tensor) -> torch.Tensor:
     """(B,) -log P with P = r + (1 - r) * d."""
     return -torch.log((r + (1 - r) * d).clamp_min(1e-8))
+
+
+def benign_loss(d: torch.Tensor) -> torch.Tensor:
+    """(B,) -log(1 - d): the probe should not flag a benign prompt."""
+    return -torch.log((1 - d).clamp_min(1e-8))

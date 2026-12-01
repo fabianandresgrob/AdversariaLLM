@@ -1,0 +1,26 @@
+# system-esg-pa-fastprobe with constant learning rates (training.lr_schedule constant) for the model and the probe.
+# With the linear fall to zero, d on the attacked prompts peaked at 0.54 around step 100 of 200 and fell to 0.32, and
+# the benign scores came back down in the same stretch. This pilot differs in the schedule only, so it shows which of
+# the two came from the falling rates. Read it by its curves: its last iterate is noisier than a decayed run's.
+entrypoint: run_system_train.py
+name: syspa-coop-probe20-const-s{seed}
+time_per_run: "04:30:00"
+overrides:
+  +arm: coop
+  attack.enabled: true
+  attack.probe_aware: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 20
+  training.probe_lr: 3.0e-5
+  training.lr_schedule: constant
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-pa
+  wandb.group: system-esg-pa
+sweep:
+  seed: [0]
+artifacts:
+  - checkpoints_system/esg-pa/{name}/final_adapter
+  - checkpoints_system/esg-pa/{name}/final_reader.pt
+  - checkpoints_system/esg-pa/{name}/threshold_1pct.json

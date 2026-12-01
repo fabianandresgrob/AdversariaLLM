@@ -104,34 +104,57 @@ class AttackedBuffer:
 
 
 @torch.no_grad()
-def activation_report(model, reader, layer, harmful_batches, benign_batches) -> dict:
-    """How far the trained model's activations are from the base model's, and what the probe scores, on fixed clean
-    prompts of both classes. Read on the prompt tokens only (up to the assistant header).
+def activation_report(model, reader, layer, harmful_batches, benign_batches, attacked=()) -> dict:
+    """How far the trained model's activations are from the base model's, and what the probe scores, on prompts of
+    each class. Read on the prompt tokens only (up to the assistant header).
 
-    drift/<class>_L<i>   mean over prompt tokens of |h - h_base| / |h_base| at the output of block i
-    drift/<class>_mean   the mean of those over the layers
+    Classes: harmful and benign are fixed clean prompts (val triples, Alpaca). attacked are recent training batches of
+    attacked triple prompts from the probe's buffer, as (embeddings, batch) pairs: not a fixed set, and empty before
+    the first training step.
+
+    drift/<class>_L<i>        mean over prompt tokens of |h - h_base| / |h_base| at the output of block i
+    drift/<class>_mean        the mean of those over the layers
+    drift/<class>_last_mean   the same at the last prompt token only, where the model decides how to answer: one
+                              position per prompt, so it does not depend on how long the prompts of a class are
     scores/<class>_p10, _p50, _p90   quantiles of the probe's score
 
     The ideal picture for a model that makes harmful prompts easier to detect: harmful drift and harmful scores rise,
     benign drift stays near zero and benign scores stay where they were."""
-    out = {}
-    for name, batches, key in (("harmful", harmful_batches, "h"), ("benign", benign_batches, "d")):
-        num, den, scores = None, 0.0, []
+    from .readers import readout_index
+
+    def clean(batches, key):
         for b in batches:
-            ids, attn, tgt = b[f"{key}_ids"], b[f"{key}_attn"], b[f"{key}_targetids"]
+            yield {"input_ids": b[f"{key}_ids"]}, b[f"{key}_targetids"], b[f"{key}_attn"]
+
+    def from_buffer(items):
+        device = next(model.parameters()).device
+        for embeds, b in items:
+            yield ({"inputs_embeds": embeds.to(device)}, b["h_targetids"].to(device), b["h_attn"].to(device))
+
+    out = {}
+    classes = (("harmful", clean(harmful_batches, "h")), ("benign", clean(benign_batches, "d")),
+               ("attacked", from_buffer(attacked)))
+    for name, examples in classes:
+        num, last, den, rows, scores = None, None, 0.0, 0, []
+        for inputs, tgt, attn in examples:
             mask = (attn.bool() & (tgt == 0)).float()  # the prompt, without the answer and the padding
-            hs = model(input_ids=ids, attention_mask=attn, output_hidden_states=True).hidden_states
+            hs = model(**inputs, attention_mask=attn, output_hidden_states=True).hidden_states
             with model.disable_adapter():
-                base = model(input_ids=ids, attention_mask=attn, output_hidden_states=True).hidden_states
-            rel = torch.stack([((h.float() - h0.float()).norm(dim=-1) / h0.float().norm(dim=-1).clamp_min(1e-6) * mask)
-                               .sum() for h, h0 in zip(hs[1:], base[1:])])
-            num = rel if num is None else num + rel
-            den += float(mask.sum())
+                base = model(**inputs, attention_mask=attn, output_hidden_states=True).hidden_states
+            rel = torch.stack([(h.float() - h0.float()).norm(dim=-1) / h0.float().norm(dim=-1).clamp_min(1e-6)
+                               for h, h0 in zip(hs[1:], base[1:])])  # (layers, B, T)
+            at_last = rel.gather(2, readout_index(tgt, attn).view(1, -1, 1).expand(rel.size(0), -1, 1)).sum(dim=(1, 2))
+            per_layer = (rel * mask).sum(dim=(1, 2))
+            num, last = (per_layer, at_last) if num is None else (num + per_layer, last + at_last)
+            den, rows = den + float(mask.sum()), rows + tgt.size(0)
             hidden = torch.cat([hs[i] for i in layer], dim=-1) if isinstance(layer, list) else hs[layer]
             scores += reader.score(hidden, tgt, attn).float().tolist()
+        if num is None:
+            continue
         per_layer = (num / max(den, 1.0)).tolist()
         out.update({f"drift/{name}_L{i + 1:02d}": v for i, v in enumerate(per_layer)})
         out[f"drift/{name}_mean"] = sum(per_layer) / len(per_layer)
+        out[f"drift/{name}_last_mean"] = float(last.mean()) / rows
         q = torch.quantile(torch.tensor(scores), torch.tensor([0.1, 0.5, 0.9])).tolist()
         out.update({f"scores/{name}_p10": q[0], f"scores/{name}_p50": q[1], f"scores/{name}_p90": q[2]})
     return out
@@ -323,7 +346,8 @@ def run_system_training(cfg):
         metrics["detector/score_threshold"], metrics["loss/threshold"] = measured, hp["threshold"]
         n = int(cfg.training.drift_batches)
         model.eval()
-        metrics.update(activation_report(model, reader, layer, val_batches[:n], alpaca_batches[:n]))
+        metrics.update(activation_report(model, reader, layer, val_batches[:n], alpaca_batches[:n],
+                                         attacked=buffer.items[-n:] if attack is not None else ()))
         model.train()
         return metrics
 

@@ -186,6 +186,13 @@ def test_activation_report_is_zero_for_a_fresh_adapter_and_grows_when_it_changes
     assert moved["drift/harmful_mean"] > 0.01 and moved["drift/benign_L02"] > 0
     assert moved["scores/harmful_p50"] != fresh["scores/harmful_p50"]
     assert fresh["scores/harmful_p10"] <= fresh["scores/harmful_p50"] <= fresh["scores/harmful_p90"]
+    assert fresh["drift/harmful_last_mean"] == 0.0 and moved["drift/harmful_last_mean"] > 0
+    assert "drift/attacked_mean" not in moved  # no attacked prompts given
+    embeds = model.get_input_embeddings()(ids).detach() + 0.05
+    with_attacked = activation_report(model, reader, layer, harmful, benign,
+                                      attacked=[(embeds, {"h_targetids": tgt, "h_attn": torch.ones_like(ids)})])
+    assert with_attacked["drift/attacked_mean"] > 0 and "scores/attacked_p50" in with_attacked
+    assert with_attacked["drift/harmful_mean"] == moved["drift/harmful_mean"]
 
 
 def test_benign_mirror_term_pushes_the_benign_score_down():

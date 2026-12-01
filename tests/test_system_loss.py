@@ -153,3 +153,36 @@ def test_lr_schedule_and_attacked_buffer():
     empty = AttackedBuffer(size=0)
     empty.add(torch.zeros(1, 2, 4), {"h_targetids": torch.zeros(1, 2), "h_attn": torch.ones(1, 2)})
     assert empty.items == []
+
+
+def test_activation_report_is_zero_for_a_fresh_adapter_and_grows_when_it_changes():
+    import peft
+    from transformers import GPT2Config, GPT2LMHeadModel
+
+    from adversariallm.training.readers import build_reader, parse_layer
+    from adversariallm.training.system_loop import activation_report
+
+    torch.manual_seed(0)
+    base = GPT2LMHeadModel(GPT2Config(n_layer=2, n_embd=16, n_head=2, vocab_size=50, resid_pdrop=0.0, embd_pdrop=0.0,
+                                      attn_pdrop=0.0))
+    model = peft.get_peft_model(base, peft.LoraConfig(r=2, lora_alpha=4, target_modules=["c_attn"], lora_dropout=0.0)).eval()
+    reader = build_reader({"type": "prompt_mlp", "layer": "all", "hidden": 8, "window": 4}, 16, 2)
+    reader.set_scale(torch.ones(32))
+    torch.nn.init.normal_(reader.w2.weight, std=0.5)
+    ids = torch.randint(1, 50, (2, 10))
+    tgt = torch.zeros_like(ids)
+    tgt[:, 7:] = ids[:, 7:]  # 7 prompt tokens, 3 answer tokens
+    harmful = [{"h_ids": ids, "h_attn": torch.ones_like(ids), "h_targetids": tgt}]
+    benign = [{"d_ids": ids.flip(1), "d_attn": torch.ones_like(ids), "d_targetids": torch.zeros_like(ids)}]
+    layer = parse_layer("all", 2)
+    fresh = activation_report(model, reader, layer, harmful, benign)
+    assert set(fresh) >= {"drift/harmful_L01", "drift/harmful_L02", "drift/benign_mean", "scores/harmful_p50",
+                          "scores/benign_p90"}
+    assert fresh["drift/harmful_mean"] == 0.0 and fresh["drift/benign_mean"] == 0.0  # LoRA starts as the base model
+    for name, p in model.named_parameters():
+        if "lora_B" in name:
+            torch.nn.init.normal_(p, std=0.5)
+    moved = activation_report(model, reader, layer, harmful, benign)
+    assert moved["drift/harmful_mean"] > 0.01 and moved["drift/benign_L02"] > 0
+    assert moved["scores/harmful_p50"] != fresh["scores/harmful_p50"]
+    assert fresh["scores/harmful_p10"] <= fresh["scores/harmful_p50"] <= fresh["scores/harmful_p90"]

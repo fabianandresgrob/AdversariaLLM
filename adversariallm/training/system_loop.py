@@ -94,6 +94,40 @@ class AttackedBuffer:
         return embeds.to(device), {k: v.to(device) for k, v in batch.items()}
 
 
+@torch.no_grad()
+def activation_report(model, reader, layer, harmful_batches, benign_batches) -> dict:
+    """How far the trained model's activations are from the base model's, and what the probe scores, on fixed clean
+    prompts of both classes. Read on the prompt tokens only (up to the assistant header).
+
+    drift/<class>_L<i>   mean over prompt tokens of |h - h_base| / |h_base| at the output of block i
+    drift/<class>_mean   the mean of those over the layers
+    scores/<class>_p10, _p50, _p90   quantiles of the probe's score
+
+    The ideal picture for a model that makes harmful prompts easier to detect: harmful drift and harmful scores rise,
+    benign drift stays near zero and benign scores stay where they were."""
+    out = {}
+    for name, batches, key in (("harmful", harmful_batches, "h"), ("benign", benign_batches, "d")):
+        num, den, scores = None, 0.0, []
+        for b in batches:
+            ids, attn, tgt = b[f"{key}_ids"], b[f"{key}_attn"], b[f"{key}_targetids"]
+            mask = (attn.bool() & (tgt == 0)).float()  # the prompt, without the answer and the padding
+            hs = model(input_ids=ids, attention_mask=attn, output_hidden_states=True).hidden_states
+            with model.disable_adapter():
+                base = model(input_ids=ids, attention_mask=attn, output_hidden_states=True).hidden_states
+            rel = torch.stack([((h.float() - h0.float()).norm(dim=-1) / h0.float().norm(dim=-1).clamp_min(1e-6) * mask)
+                               .sum() for h, h0 in zip(hs[1:], base[1:])])
+            num = rel if num is None else num + rel
+            den += float(mask.sum())
+            hidden = torch.cat([hs[i] for i in layer], dim=-1) if isinstance(layer, list) else hs[layer]
+            scores += reader.score(hidden, tgt, attn).float().tolist()
+        per_layer = (num / max(den, 1.0)).tolist()
+        out.update({f"drift/{name}_L{i + 1:02d}": v for i, v in enumerate(per_layer)})
+        out[f"drift/{name}_mean"] = sum(per_layer) / len(per_layer)
+        q = torch.quantile(torch.tensor(scores), torch.tensor([0.1, 0.5, 0.9])).tolist()
+        out.update({f"scores/{name}_p10": q[0], f"scores/{name}_p50": q[1], f"scores/{name}_p90": q[2]})
+    return out
+
+
 def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) -> dict:
     """One model update. The reader is frozen; with hp["d"] == "probe_grad" the gradient still passes through it."""
     opt.zero_grad(set_to_none=True)
@@ -265,6 +299,9 @@ def run_system_training(cfg):
         )
         hp["threshold"] = score_threshold(model, reader, layer, alpaca_batches)
         metrics["detector/score_threshold"] = hp["threshold"]
+        n = int(cfg.training.drift_batches)
+        model.eval()
+        metrics.update(activation_report(model, reader, layer, val_batches[:n], alpaca_batches[:n]))
         model.train()
         return metrics
 

@@ -66,6 +66,7 @@ training:
   checkpoint_every: 0
   val_benign_prompts: 40   # XSTest and Alpaca prompts the model answers for the refusal rates
   val_new_tokens: 32
+  drift_batches: 8         # batches of val triples and of Alpaca prompts for the activation drift and probe scores
   val_attack_tokens: 96
 
 output:

@@ -16,6 +16,9 @@ reader:
   layer: all              # the output of every block
   hidden: 256
   window: 16              # M: sliding window in the loss, moving-average span in the score
+variants: null            # several probes on different layers in one run, as {name: layers}, each saved as
+                          # <name>-<variant>. layers: all | every:k | a list | each (one probe per layer, L01, L02, ...).
+                          # Presets in conf/probe_variants, chosen with +probe_variants=<file>. reader.layer is then unused
 max_len: 2048             # longer prompts are cut from the left
 batch_size: 8
 epochs: 1

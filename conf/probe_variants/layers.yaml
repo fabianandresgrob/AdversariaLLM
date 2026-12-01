@@ -1,0 +1,11 @@
+# @package _global_
+# pretrain_prompt_probe.py: which layers the probe needs. All probes train in one run on the same batches.
+#   all      the 32 block outputs, the design of the v2 probes (the control: it should match them)
+#   every2   layers 2, 4, ..., 32
+#   every4   layers 4, 8, ..., 32
+#   each     one probe per layer, L01 to L32
+variants:
+  all: all
+  every2: "every:2"
+  every4: "every:4"
+  single: each

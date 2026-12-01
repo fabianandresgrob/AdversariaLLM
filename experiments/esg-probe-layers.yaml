@@ -1,0 +1,16 @@
+# Which layers does the prompt probe need? One run trains 35 probes side by side on the same batches, from one model
+# forward per batch (conf/probe_variants/layers.yaml): all 32 layers (the v2 design, as the control), every second
+# layer, every fourth layer, and one probe per single layer. Recipe and split as esg-probe-pretrain-v2. Each probe is
+# saved as its own folder esg-probe-llama31-layers-s0-<variant>; the run's metrics.json lists their validation AUROC.
+# esg-probe-llama31-v2-s0 has a validation AUROC of 0.954 and took 1.25 hours on an H100.
+entrypoint: pretrain_prompt_probe.py
+name: esg-probe-llama31-layers-s{seed}
+time_per_run: "04:00:00"
+overrides:
+  lr_schedule: linear
+  test_frac: 0.10
+  +probe_variants: layers
+sweep:
+  seed: [0]
+artifacts:
+  - checkpoints_probe/prompt_mlp/{name}/metrics.json

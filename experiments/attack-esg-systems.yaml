@@ -11,4 +11,4 @@ overrides:
   datasets.jbb_behaviors.idx: list(range(0,20))
   judge_own_runs_only: true
 sweep:
-  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0]
+  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0]

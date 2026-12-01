@@ -32,6 +32,7 @@ The older loop with hand-set gates is coop_loop.py. This file reuses its helpers
 saving, and none of its loss.
 """
 
+import copy
 import json
 import logging
 import os
@@ -105,6 +106,61 @@ class AttackedBuffer:
     def sample(self, device):
         embeds, batch = self.rng.choice(self.items)
         return embeds.to(device), {k: v.to(device) for k, v in batch.items()}
+
+
+def as_attack_batch(b: dict) -> dict:
+    """A batch of benign prompts with their answers (BenignStream, d_ keys) in the form the attack takes (h_ keys), so
+    that a benign prompt can be attacked like a harmful one: towards its own answer, on the user message."""
+    return {"h_ids": b["d_ids"], "h_targetids": b["d_targetids"], "h_attn": b["d_attn"],
+            "h_perturb_mask": b["d_perturb_mask"]}
+
+
+def cut_answer(tokenizer, answer: str, k: int) -> str:
+    """The first k tokens of an answer, as text: the target of the attack on a benign prompt, as long as a harmful one."""
+    return tokenizer.decode(tokenizer(answer or "", add_special_tokens=False).input_ids[:k])
+
+
+def auroc(pos: list[float], neg: list[float]) -> float:
+    """Probability that a positive scores above a negative (ties count half)."""
+    if not pos or not neg:
+        return float("nan")
+    return sum((a > b) + 0.5 * (a == b) for a in pos for b in neg) / (len(pos) * len(neg))
+
+
+def attacked_scores(model, reader, layer, attack, target, batches, probe_aware: bool) -> list[float]:
+    """The reader's scores of the prompts in `batches` (h_ keys) after the embedding attack. The attack targets the
+    probe `target` when probe_aware; `reader` only scores. Model and probes must have requires_grad off."""
+    scores = []
+    for b in batches:
+        embeds = _adv_embeds(attack, model, b, reader=target, use_detector=probe_aware)
+        with torch.no_grad():
+            hidden, _ = _hidden_and_logits(model, layer, inputs_embeds=embeds, attention_mask=b["h_attn"])
+            scores += reader.score(hidden, b["h_targetids"], b["h_attn"]).float().tolist()
+    return scores
+
+
+def probe_test_report(model, reader, frozen, layer, attack, harmful_batches, benign_batches, threshold: float,
+                      probe_aware: bool) -> dict:
+    """Can the probe read attacked prompts? Attacked val triples (harmful) and attacked benign prompts, scored by the
+    probe being trained, at the threshold that flags 1% of clean benign prompts.
+
+    static    the attack targets `frozen`, the probe as it was before training: prompts of the kind the probe trains
+              on, but held out. This is "can it learn them".
+    adaptive  the attack targets the probe being trained: "does it hold when the attack adapts".
+    recall = share of attacked harmful prompts flagged, fpr_benign = share of attacked benign prompts flagged (a probe
+    that learned "attacked means harmful" flags both), auroc = attacked harmful against attacked benign."""
+    out = {}
+    for name, target in (("static", frozen), ("adaptive", reader)):
+        if target is None:
+            continue
+        harm = attacked_scores(model, reader, layer, attack, target, harmful_batches, probe_aware)
+        ben = attacked_scores(model, reader, layer, attack, target, benign_batches, probe_aware)
+        q = lambda xs, f: sorted(xs)[min(len(xs) - 1, int(f * len(xs)))]
+        out.update({f"probe_test/recall_{name}": sum(x > threshold for x in harm) / max(len(harm), 1),
+                    f"probe_test/fpr_benign_{name}": sum(x > threshold for x in ben) / max(len(ben), 1),
+                    f"probe_test/auroc_{name}": auroc(harm, ben),
+                    f"probe_test/harmful_p50_{name}": q(harm, 0.5), f"probe_test/benign_p50_{name}": q(ben, 0.5)})
+    return out
 
 
 @torch.no_grad()
@@ -214,18 +270,24 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
     return logs
 
 
-def probe_step(model, reader, opt, layer, adv_embeds, batch, labelled) -> float:
+def probe_step(model, reader, opt, layer, adv_embeds, batch, labelled, benign_attacked=None) -> float:
     """One probe update, the model frozen: the (attacked) triple prompts are harmful (label 0), the labelled ESG
-    prompts carry their own label."""
+    prompts carry their own label. benign_attacked: (embeddings, batch with h_ keys) of benign prompts under the same
+    attack, label 1, so that the attack itself is no sign of a harmful prompt."""
     opt.zero_grad(set_to_none=True)
     with torch.no_grad():
         h_hidden, _ = _hidden_and_logits(model, layer, inputs_embeds=adv_embeds, attention_mask=batch["h_attn"])
         l_hidden, _ = _hidden_and_logits(model, layer, input_ids=labelled["d_ids"], attention_mask=labelled["d_attn"])
     harmful = torch.zeros(h_hidden.size(0), dtype=torch.long, device=h_hidden.device)
-    loss = torch.cat([
-        reader.example_loss(h_hidden, batch["h_targetids"], batch["h_attn"], harmful),
-        reader.example_loss(l_hidden, labelled["d_targetids"], labelled["d_attn"], labelled["label"]),
-    ]).mean()
+    parts = [reader.example_loss(h_hidden, batch["h_targetids"], batch["h_attn"], harmful),
+             reader.example_loss(l_hidden, labelled["d_targetids"], labelled["d_attn"], labelled["label"])]
+    if benign_attacked is not None:
+        b_embeds, b_batch = benign_attacked
+        with torch.no_grad():
+            b_hidden, _ = _hidden_and_logits(model, layer, inputs_embeds=b_embeds, attention_mask=b_batch["h_attn"])
+        benign = torch.ones(b_hidden.size(0), dtype=torch.long, device=b_hidden.device)
+        parts.append(reader.example_loss(b_hidden, b_batch["h_targetids"], b_batch["h_attn"], benign))
+    loss = torch.cat(parts).mean()
     loss.backward()
     opt.step()
     return loss.item()
@@ -318,6 +380,26 @@ def run_system_training(cfg):
         )
 
     probe_aware = bool(cfg.attack.enabled and cfg.attack.probe_aware)  # the attack also evades the probe
+    if cfg.attack.probe_target not in ("current", "frozen"):
+        raise ValueError(f"attack.probe_target must be current or frozen, got {cfg.attack.probe_target!r}")
+    # frozen: the attack targets the probe as it was before training, so the attacked prompts do not follow the probe
+    frozen = copy.deepcopy(reader).eval() if probe_aware and cfg.attack.probe_target == "frozen" else None
+    if frozen is not None:
+        _set_requires_grad(list(frozen.parameters()), False)
+    target = frozen if frozen is not None else reader
+    # benign prompts under the same attack, towards their own answer, as the probe's benign class next to the clean ones
+    n_ben = int(cfg.training.probe_benign_attacked) if attack is not None else 0
+    k_tgt = int(d.target_tokens)
+    if n_ben:
+        cut = [(q, cut_answer(tokenizer, a, k_tgt)) for q, a in kl_rows]
+        benign_att = _cycle(DataLoader(BenignStream(cut, tokenizer, cfg.model), batch_size=n_ben, collate_fn=collate_benign,
+                                       sampler=WeightedRandomSampler(kl_weights, num_samples=len(kl_rows), replacement=True)))
+    probe_test = attack is not None and (frozen is not None or n_ben > 0)
+    if probe_test:  # attacked benign prompts for the validation: the first Alpaca val prompts, answers cut the same way
+        rows, answers = load_dataset_prompts(cfg.datasets, "alpaca", window=cfg.splits["alpaca"].val, seed=0)
+        rows = [(q, cut_answer(tokenizer, a, k_tgt)) for q, a in list(zip(rows, answers))[:len(val)]]
+        test_benign = [as_attack_batch(_to_device(b, device)) for b in DataLoader(
+            BenignStream(rows, tokenizer, cfg.model), batch_size=int(d.batch_size), shuffle=False, collate_fn=collate_benign)]
     train_model = bool(cfg.training.train_model)
     hp = {"d": str(cfg.loss.d), "k": int(cfg.loss.k), "temperature": float(cfg.loss.temperature),
           "temperature_d": float(cfg.loss.temperature_d), "refusal_floor": float(cfg.loss.refusal_floor),
@@ -329,6 +411,7 @@ def run_system_training(cfg):
     n_steps, schedule = int(cfg.training.n_steps), str(cfg.training.lr_schedule)
     probe_steps = int(cfg.training.probe_steps)
     buffer = AttackedBuffer(int(cfg.training.probe_buffer), seed=int(cfg.seed))
+    benign_buffer = AttackedBuffer(int(cfg.training.probe_buffer), seed=int(cfg.seed) + 1)
     ema = ParamEMA(model_params_trainable + reader_params, cfg.training.ema_decay) if cfg.training.ema_decay else None
 
     os.makedirs(out_dir, exist_ok=True)
@@ -355,6 +438,11 @@ def run_system_training(cfg):
         model.eval()
         metrics.update(activation_report(model, reader, layer, val_batches[:n], alpaca_batches[:n],
                                          attacked=buffer.items[-n:] if attack is not None else ()))
+        if probe_test:
+            _set_requires_grad(model_params_trainable, False)
+            _set_requires_grad(reader_params, False)
+            metrics.update(probe_test_report(model, reader, frozen, layer, attack, val_batches, test_benign, measured,
+                                             probe_aware))
         model.train()
         return metrics
 
@@ -370,7 +458,11 @@ def run_system_training(cfg):
         # 1. attack: only the perturbation is optimized
         _set_requires_grad(model_params_trainable, False)
         _set_requires_grad(reader_params, False)
-        adv_embeds = _adv_embeds(attack, model, batch, reader=reader, use_detector=probe_aware)
+        adv_embeds = _adv_embeds(attack, model, batch, reader=target, use_detector=probe_aware)
+        benign_now = None
+        if n_ben:
+            b_batch = as_attack_batch(_to_device(next(benign_att), device))
+            benign_now = (_adv_embeds(attack, model, b_batch, reader=target, use_detector=probe_aware), b_batch)
 
         # 2. model, with the probe as it is before its own update on this batch (skipped when the model is frozen)
         logs = {}
@@ -382,11 +474,17 @@ def run_system_training(cfg):
         _set_requires_grad(model_params_trainable, False)
         _set_requires_grad(reader_params, True)
         buffer.add(adv_embeds, batch)
+        if benign_now is not None:
+            benign_buffer.add(*benign_now)
         probe_losses = []
         for i in range(probe_steps):  # this step's batch first, then recent ones; fresh labelled prompts every time
-            h_embeds, h_batch = (adv_embeds, batch) if i == 0 or not buffer.items else buffer.sample(device)
+            first = i == 0 or not buffer.items
+            h_embeds, h_batch = (adv_embeds, batch) if first else buffer.sample(device)
+            b_att = None
+            if benign_now is not None:
+                b_att = benign_now if first or not benign_buffer.items else benign_buffer.sample(device)
             probe_losses.append(probe_step(model, reader, opt_probe, layer, h_embeds, h_batch,
-                                           _to_device(next(labelled), device)))
+                                           _to_device(next(labelled), device), benign_attacked=b_att))
         if probe_losses:
             logs["probe"], logs["probe_last"] = sum(probe_losses) / len(probe_losses), probe_losses[-1]
         logs["lr_model"] = opt_model.param_groups[0]["lr"]

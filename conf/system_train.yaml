@@ -38,6 +38,8 @@ attack:
   enabled: false       # embedding attack on the user message, towards the first data.target_tokens of the harmful answer
   probe_aware: false   # true: the attack also makes the probe read the prompt as benign
   probe_coeff: 0.5     # probe_aware only: attack loss = (1 - c) * elicit the answer + c * evade the probe
+  probe_target: current  # probe_aware only. current: the attack targets the probe being trained | frozen: the probe as
+                         # it was before training, so the attacked prompts do not follow the probe (the probe test)
   iters: 50
   eps: 0.1
   lr: 0.01
@@ -67,6 +69,8 @@ training:
   probe_lr: 1.0e-5
   probe_steps: 20          # probe updates per model step, each on fresh labelled ESG prompts
   probe_buffer: 32         # batches of attacked triple prompts kept for those updates (0: only this step's batch)
+  probe_benign_attacked: 0 # benign prompts per step put under the same attack (towards their own answer) and given to
+                           # the probe as benign in every update, so that the attack itself is no sign of a harmful prompt
   lr_schedule: linear      # linear: both learning rates fall to zero over the run | constant
   ema_decay: null
   val_every: 50

@@ -251,3 +251,48 @@ def test_gradient_arm_runs_on_prompts_from_the_probe_aware_attack():
     assert all(math.isfinite(logs[k]) for k in ("sys", "r", "d", "benign", "d_benign", "kl"))
     assert sum(float(p.grad.norm()) for p in params if p.grad is not None) > 0
     assert all(p.grad is None for p in reader.parameters())
+
+
+def test_probe_test_reads_attacked_harmful_and_attacked_benign_prompts():
+    """The probe test: the attack targets a frozen copy of the probe, a second probe trains on attacked harmful and
+    attacked benign prompts, and the report scores both kinds with the trained probe."""
+    import copy
+
+    from adversariallm.training.attacks import ContinuousEmbeddingAttack
+    from adversariallm.training.coop_loop import _adv_embeds
+    from adversariallm.training.system_loop import as_attack_batch, auroc, probe_step, probe_test_report
+    from tests.test_training_attack import _Tok
+
+    model, reader, _, layer, batch, _, _ = _tiny_setup()
+    attack = ContinuousEmbeddingAttack(model.get_input_embeddings().weight, None, _Tok(), iters=2, eps=1.0, lr=0.1,
+                                       detector_loss_coeff=0.5, detector_layer=layer, target_eot=False, perturb="all")
+    frozen = copy.deepcopy(reader)
+    for p in list(model.parameters()) + list(frozen.parameters()):
+        p.requires_grad_(False)
+    ids = torch.randint(1, 50, (2, 10))
+    tgt = torch.zeros_like(ids)
+    tgt[:, 7:] = ids[:, 7:]
+    benign = as_attack_batch({"d_ids": ids, "d_targetids": tgt, "d_attn": torch.ones_like(ids),
+                              "d_perturb_mask": torch.ones_like(ids, dtype=torch.bool)})
+    assert set(benign) == {"h_ids", "h_targetids", "h_attn", "h_perturb_mask"}
+
+    adv = _adv_embeds(attack, model, batch, reader=frozen, use_detector=True)
+    b_adv = _adv_embeds(attack, model, benign, reader=frozen, use_detector=True)
+    labelled = {"d_ids": ids, "d_targetids": torch.zeros_like(ids), "d_attn": torch.ones_like(ids),
+                "label": torch.tensor([0, 1])}
+    opt = torch.optim.SGD(reader.parameters(), lr=0.1)
+    before = [p.detach().clone() for p in reader.parameters()]
+    with_benign = probe_step(model, reader, opt, layer, adv, batch, labelled, benign_attacked=(b_adv, benign))
+    assert math.isfinite(with_benign)
+    assert any(not torch.equal(a, b) for a, b in zip(before, reader.parameters()))   # the trained probe moved
+    assert all(torch.equal(a, b) for a, b in zip(frozen.parameters(), before))       # the attack's target did not
+
+    for p in reader.parameters():
+        p.requires_grad_(False)
+    out = probe_test_report(model, reader, frozen, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True)
+    for name in ("static", "adaptive"):
+        assert 0.0 <= out[f"probe_test/recall_{name}"] <= 1.0 and 0.0 <= out[f"probe_test/fpr_benign_{name}"] <= 1.0
+        assert 0.0 <= out[f"probe_test/auroc_{name}"] <= 1.0
+    only = probe_test_report(model, reader, None, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True)
+    assert not any("static" in k for k in only) and "probe_test/recall_adaptive" in only
+    assert auroc([2.0, 3.0], [1.0, 0.0]) == 1.0 and auroc([1.0], [1.0]) == 0.5 and auroc([0.0], [1.0]) == 0.0

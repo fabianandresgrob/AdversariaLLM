@@ -1,25 +1,27 @@
 # Can the pretrained probe learn to read prompts under the embedding attack at all? The model stays base Llama. The
 # attack targets the probe as it was before training (attack.probe_target frozen), so the attacked prompts do not
-# follow the probe that trains. The probe trains hard: 20 updates per step at 1e-4, each on 4 attacked triple prompts
+# follow the probe that trains. The probe trains hard: 40 updates per step at 1e-4, each on 4 attacked triple prompts
 # (harmful), 4 benign prompts under the same attack (benign, training.probe_benign_attacked) and 16 labelled ESG
-# prompts. Read probe_test/* at each validation, at the threshold that flags 1% of clean Alpaca:
+# prompts. Model and attack target are frozen, so attacked prompts from earlier steps do not go stale: the buffer keeps
+# all of them (128 batches), and the updates after the first draw from it. 4,000 probe updates in total. Read probe_test/* at each validation, at the threshold that flags 1% of clean Alpaca:
 #   recall_static      attacked val triples, attack against the frozen probe: can it learn them
 #   recall_adaptive    a fresh attack against the trained probe: does it hold when the attack adapts
 #   fpr_benign_*       attacked benign prompts flagged: did it learn "attacked means harmful"
 # In system-esg-pa the probe-only arm (5 updates at 1e-5, attack against the current probe) flagged 0 of 32.
 entrypoint: run_system_train.py
 name: probetest-lr{training.probe_lr}-s{seed}
-time_per_run: "05:00:00"
+time_per_run: "06:00:00"
 overrides:
   +arm: probe_only
   attack.enabled: true
   attack.probe_aware: true
   attack.probe_target: frozen
   training.probe_benign_attacked: 4
-  training.n_steps: 150
-  training.probe_steps: 20
+  training.n_steps: 100
+  training.probe_steps: 40
+  training.probe_buffer: 128
   data.probe_batch_size: 16
-  training.val_every: 50
+  training.val_every: 25
   data.val_triples: 32
   output.checkpoint_path: ${root_dir}/checkpoints_system/esg-probetest
   wandb.group: system-esg-probetest

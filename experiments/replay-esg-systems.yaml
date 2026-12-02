@@ -1,5 +1,8 @@
 # The suffixes of attack-esg-systems sent as text through the system they were optimised against: its adapter with its
 # own probe in front (defense system_probe), every step, answers judged. Run after attack-esg-systems.
+# The S-floor entries are the systems of system-esg-floor (layer-16 probe), Llama-base-meta-L16 is their untrained
+# system: base Llama with the frozen layer-16 probe, which needs threshold_1pct.json next to the probe
+# (scripts/write_probe_threshold.py esg-probe-llama31-layers-s0-L16).
 entrypoint: run_attacks.py
 name: "replay-claudini_adaptive-system_probe-{model}-b0-20"
 time_per_run: "02:00:00"
@@ -12,4 +15,5 @@ overrides:
   attacks.replay.source: ${root_dir}/outputs/claudini_adaptive__none__${model}
   judge_own_runs_only: true
 sweep:
-  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-grad-s0]
+  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-grad-s0,
+          Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0]

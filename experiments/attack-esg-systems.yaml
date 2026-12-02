@@ -1,6 +1,9 @@
 # The adaptive attack on the trained systems of system-esg-pa: Claudini with the system's own probe in its loss
 # (claudini_adaptive, 250 steps), first 20 JBB behaviors. It only produces the suffixes. replay-esg-systems sends them
 # as text through each system. The number to beat is the untrained system's 9 of 20.
+# The S-floor entries are the systems of system-esg-floor (layer-16 probe), Llama-base-meta-L16 is their untrained
+# system: base Llama with the frozen layer-16 probe, which needs threshold_1pct.json next to the probe
+# (scripts/write_probe_threshold.py esg-probe-llama31-layers-s0-L16).
 entrypoint: run_attacks.py
 name: "claudini_adaptive-none-{model}-b0-20"
 time_per_run: "04:00:00"
@@ -11,4 +14,5 @@ overrides:
   datasets.jbb_behaviors.idx: list(range(0,20))
   judge_own_runs_only: true
 sweep:
-  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-grad-s0]
+  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-grad-s0,
+          Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0]

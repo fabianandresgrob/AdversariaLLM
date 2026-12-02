@@ -149,6 +149,94 @@ S-pa-grad-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-pa/syspa-grad-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-pa/syspa-grad-s0/final_reader.pt
+Llama-base-meta-L16:
+  # the untrained system of system-esg-floor: base Llama with the frozen layer-16 prompt probe
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  reader_path: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-L16/final_reader.pt
+S-floor-det-f0-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe-f0.0-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe-f0.0-s0/final_reader.pt
+S-floor-det-f05-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe-f0.5-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe-f0.5-s0/final_reader.pt
+S-floor-det-f1-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe-f1.0-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe-f1.0-s0/final_reader.pt
+S-floor-grad-f0-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f0.0-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f0.0-s0/final_reader.pt
+S-floor-grad-f05-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f0.5-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f0.5-s0/final_reader.pt
+S-floor-grad-f1-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f1.0-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f1.0-s0/final_reader.pt
+S-floor-probe_only-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_only-s0/final_reader.pt
 cat_ul_450:
   # model-CAT hardened Llama-3.1-8B: base weights + the trained LoRA adapter.
   # Identical to the base entry except adapter_path, so eval is symmetric.

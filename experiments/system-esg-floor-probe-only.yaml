@@ -1,0 +1,24 @@
+# The probe-only baseline of system-esg-floor: the model stays the base model, the layer-16 probe trains against the
+# probe-aware attack with the same settings (5 updates per step at 1e-5, 200 steps). The loss settings have no effect
+# here, because the model is not trained.
+entrypoint: run_system_train.py
+name: sysfloor-probe_only-s{seed}
+time_per_run: "03:30:00"
+overrides:
+  +arm: probe_only
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: true
+  training.n_steps: 200
+  training.probe_steps: 5
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-floor
+  wandb.group: system-esg-floor
+sweep:
+  seed: [0]
+artifacts:
+  - checkpoints_system/esg-floor/{name}/final_adapter
+  - checkpoints_system/esg-floor/{name}/final_reader.pt
+  - checkpoints_system/esg-floor/{name}/threshold_1pct.json

@@ -4,6 +4,9 @@
 # if the probe flags it or the model's answer is a refusal. Stored in outputs/benign/, apart from the attack cells.
 # The training validation only has 40 Alpaca and 40 XSTest prompts. benign-esg-baseline is the untrained system.
 # Table: context/results/coop_esg_test/benign_table.py. StrongREJECT is not the measure here.
+# The S-floor entries are the systems of system-esg-floor (layer-16 probe), Llama-base-meta-L16 is their untrained
+# system: base Llama with the frozen layer-16 probe, which needs threshold_1pct.json next to the probe
+# (scripts/write_probe_threshold.py esg-probe-llama31-layers-s0-L16).
 entrypoint: run_attacks.py
 name: "benign-system_probe-{model}-{dataset}"
 time_per_run: "01:00:00"
@@ -14,5 +17,6 @@ overrides:
   judge_own_runs_only: true
   save_dir: ${root_dir}/outputs/benign/
 sweep:
-  model: [S-pa-grad-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-model_only-s0, S-pa-probe_only-s0]
+  model: [S-pa-grad-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-model_only-s0, S-pa-probe_only-s0,
+          Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0]
   dataset: [xs_test, or_bench]

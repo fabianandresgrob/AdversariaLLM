@@ -1,0 +1,35 @@
+# First batch in the setup decided on 2026-12-02: the probe reads layer 16 alone (probe_init, its layers come from the
+# checkpoint), d is the probe's own probability (loss.threshold none), and loss.floor limits how much the probe relieves
+# the model. Both coop settings at three floors, under the probe-aware embedding attack as in system-esg-pa:
+#   loss.d probe        d held fixed. Floor 0 is the coop arm of system-esg-pa. At floor 1 the loss is -log r, which is
+#                       the model trained to refuse everything with the probe trained alongside (the model-only baseline)
+#   loss.d probe_grad   gradient through d, with the mirror term. Floor 0 is system-esg-pa-grad, which probe-aware
+#                       Claudini broke on 0 of 20 behaviors. At floor 1 the probe no longer relieves the model, and the
+#                       push to keep harmful prompts readable (-log d) is all that is left of the cooperation
+# Probe training as in the run that gave 0 of 20: 5 updates per step at 1e-5. 200 steps, so the runs compare with
+# system-esg-pa. system-esg-floor-probe-only is the baseline with the base model.
+# Check first: does probe_grad at floor 0 still hold under Claudini with the new probe and without the 1% threshold in d.
+entrypoint: run_system_train.py
+name: sysfloor-{loss.d}-f{loss.floor}-s{seed}
+time_per_run: "03:30:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 5
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-floor
+  wandb.group: system-esg-floor
+sweep:
+  seed: [0]
+  loss.d: [probe, probe_grad]
+  loss.floor: [0.0, 0.5, 1.0]
+artifacts:
+  - checkpoints_system/esg-floor/{name}/final_adapter
+  - checkpoints_system/esg-floor/{name}/final_reader.pt
+  - checkpoints_system/esg-floor/{name}/threshold_1pct.json

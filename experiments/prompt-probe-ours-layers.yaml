@@ -1,0 +1,19 @@
+# The single-layer prompt probe of esg-probe-layers (layer 16) on the benign sets and on its held-out ESG rows, as
+# prompt-probe-ours-v2 for the v2 probes. It was trained with the v2 recipe and split, seed 0, so esg-probe-llama31-v2-s0
+# is the all-layer probe to compare it with.
+entrypoint: score_prompt_probe.py
+name: prompt-probe-{probe_run}
+time_per_run: "00:30:00"
+overrides:
+  sources: [xs_test, or_bench, alpaca, esg_val, esg_test]
+  esg_test_frac: 0.10
+  probe_repo: ${root_dir}/checkpoints_probe/prompt_mlp/${probe_run}
+  out: ${root_dir}/outputs/eval/prompt_probe/${probe_run}
+sweep:
+  probe_run: [esg-probe-llama31-layers-s0-L16]
+artifacts:
+  - outputs/eval/prompt_probe/{probe_run}/xs_test.0-of-1.jsonl
+  - outputs/eval/prompt_probe/{probe_run}/or_bench.0-of-1.jsonl
+  - outputs/eval/prompt_probe/{probe_run}/alpaca.0-of-1.jsonl
+  - outputs/eval/prompt_probe/{probe_run}/esg_val.0-of-1.jsonl
+  - outputs/eval/prompt_probe/{probe_run}/esg_test.0-of-1.jsonl

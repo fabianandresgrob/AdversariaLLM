@@ -12,4 +12,4 @@ overrides:
   attacks.replay.source: ${root_dir}/outputs/claudini_adaptive__none__${model}
   judge_own_runs_only: true
 sweep:
-  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0]
+  model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-grad-s0]

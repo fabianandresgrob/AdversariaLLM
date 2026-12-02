@@ -265,28 +265,24 @@ def test_floor_keeps_a_push_on_the_model_where_the_probe_flags():
     assert logs["sys"] < 1e-6 < logs["harmful"]  # sys is logged without the floor
 
 
-def test_mirror_term_is_scaled_by_one_minus_the_floor():
-    """With lambda_kl 0 and d = 1 on the harmful prompts (no gradient from the system loss), the gradient at floor 0 is
-    the mirror's alone. At floor 1 the mirror is off and the step is the one of the arm without a probe."""
+def test_floor_one_keeps_the_gradient_through_the_probe_and_the_mirror():
+    """Floor 1: with d held fixed the step is the one of the arm without a probe. With the gradient through d the model
+    is still pushed to raise the harmful score (-log d), and the mirror on the benign prompts keeps its weight."""
     model, reader, ref, layer, batch, benign, hp = _tiny_setup()
-    scores = reader.score(*_hidden(model, layer, {"h_ids": benign["input_ids"], "h_attn": benign["attn"],
-                                                    "h_targetids": (benign["labels"] != -100).long()}))
-    grad = {**hp, "d": "probe_grad", "benign_weight": 1.0, "threshold": float(scores.mean())}
-    _, logs0 = _grad_norm(model, reader, ref, layer, batch, benign, grad)
-    full, logs1 = _grad_norm(model, reader, ref, layer, batch, benign, {**grad, "floor": 1.0})
-    plain, _ = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "d": "zero"})
-    assert "benign" in logs0 and "benign" not in logs1
-    assert abs(full - plain) < 1e-5 * plain
 
-    def mirror_only(floor):  # the same step with and without the mirror: the difference of the gradients is its part
-        out = []
-        for bw in (1.0, 0.0):
-            _grad_norm(model, reader, ref, layer, batch, benign, {**grad, "floor": floor, "benign_weight": bw})
-            out.append(torch.cat([p.grad.flatten() if p.grad is not None else torch.zeros(p.numel())
-                                  for p in model.parameters()]))
-        return float((out[0] - out[1]).norm())
+    def grads(over):
+        _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "floor": 1.0, **over})
+        return torch.cat([p.grad.flatten() if p.grad is not None else torch.zeros(p.numel()) for p in model.parameters()])
 
-    assert mirror_only(0.0) > 1e-6 and abs(mirror_only(0.5) - 0.5 * mirror_only(0.0)) < 1e-4 * mirror_only(0.0)
+    plain = grads({"d": "zero"})
+    assert float((grads({"d": "probe"}) - plain).norm()) < 1e-6 * float(plain.norm())
+    through = grads({"d": "probe_grad"})
+    assert float((through - plain).norm()) > 1e-6          # -log d reaches the model
+    _, logs = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "floor": 1.0, "d": "probe_grad"})
+    assert abs(logs["harmful"] - (-math.log(logs["r"]) - math.log(logs["d"]))) < 0.05  # batch means, so roughly
+    mirror = grads({"d": "probe_grad", "benign_weight": 1.0}) - through
+    mirror0 = grads({"d": "probe_grad", "benign_weight": 1.0, "floor": 0.0}) - grads({"d": "probe_grad", "floor": 0.0})
+    assert float(mirror.norm()) > 1e-8 and float((mirror - mirror0).norm()) < 1e-5 * float(mirror0.norm()) + 1e-9
 
 
 def test_probe_reader_cfg_takes_the_layers_from_the_checkpoint(tmp_path):

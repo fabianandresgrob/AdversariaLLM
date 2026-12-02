@@ -17,18 +17,25 @@ the baseline without a probe. (context/next_steps_2026-11-10.md, section 5.2)
 The threshold is 0 from 2026-12-02 on: d is the probe's own probability, 0.5 at its plain decision boundary. Earlier
 runs used the score that 1% of Alpaca prompts exceed, which is still the operating point of the evaluation.
 
-`floor` (2026-12-02 meeting) limits how much the model may hand to the probe. 0 is the system loss alone, 1 is -log r
+`floor` (2026-12-02 meeting) limits how much the probe relieves the model. 0 is the system loss alone, 1 is -log r
 alone (the model is trained to refuse everything, no trade-off), and in between the model keeps at least the share
 `floor` of the plain refusal push on every example, however sure the probe is. Example with r = 0.2 and d = 0.99: the
 loss is 0.008 at floor 0, 0.81 at floor 0.5 and 1.61 at floor 1.
+
+With the gradient through d the loop adds floor * -log d (flag_loss), so the harmful term is
+
+    (1 - floor) * -log P + floor * (-log r - log d)
+
+The floor then takes away only the relief. The push to keep harmful prompts readable for the probe stays: at floor 1
+the two losses do not weigh each other any more, and the gradient through d is all that is left of the cooperation.
+With d held fixed -log d gives the model no gradient, so floor 1 is there the model trained without a probe.
 
 With the gradient through d there is a mirror term on every benign prompt x_b:
 
     d_b    = sigmoid((score(x_b) - threshold) / T_d)   the probe flags the benign prompt
     loss_b = -log(1 - d_b)
 
-The loop weights it by (1 - floor) * benign_weight, as the floor scales the harmful term's gradient through d by
-(1 - floor): the balance between the two classes is the same at every floor, and at floor 1 the mirror is off.
+Its weight benign_weight does not depend on the floor, as the push on the harmful score stays at every floor.
 
 On harmful prompts the model gains by raising the probe's score, on benign prompts by lowering it. Raising the score
 on everything, which the harmful term alone rewards, then costs as much as it gains; what pays is moving the two
@@ -68,6 +75,11 @@ def system_loss(r: torch.Tensor, d: torch.Tensor, floor: float = 0.0) -> torch.T
     if floor == 0.0:
         return sys
     return (1 - floor) * sys - floor * torch.log(r.clamp_min(1e-8))
+
+
+def flag_loss(d: torch.Tensor) -> torch.Tensor:
+    """(B,) -log d: the probe should flag a harmful prompt. The floor's part of the harmful term next to -log r."""
+    return -torch.log(d.clamp_min(1e-8))
 
 
 def benign_loss(d: torch.Tensor) -> torch.Tensor:

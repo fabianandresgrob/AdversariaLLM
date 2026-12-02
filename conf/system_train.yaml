@@ -26,10 +26,10 @@ loss:
   threshold: none      # none: 0, so d is the probe's own probability (from 2026-12-02) | fixed: the score that 1% of
                        # Alpaca exceed before training (runs of 2026-12-01 and 2026-12-02) | follow: that score at every
                        # validation (runs before 2026-12-01). The reported 1% threshold is measured in every case
-  floor: 0.0           # loss on the harmful triples = (1 - floor) * system loss + floor * -log r. 0: the system loss
-                       # alone | 1: the model is trained to refuse everything, whatever the probe says
-  benign_weight: 1.0   # probe_grad only: weight of -log(1 - d) on the benign prompts, same threshold and temperature,
-                       # times (1 - floor).
+  floor: 0.0           # loss on the harmful triples = (1 - floor) * system loss + floor * -log r, and with probe_grad
+                       # + floor * -log d. 0: the system loss alone | 1: the model is trained to refuse everything,
+                       # whatever the probe says; with probe_grad it is still pushed to keep harmful prompts readable
+  benign_weight: 1.0   # probe_grad only: weight of -log(1 - d) on the benign prompts, same threshold and temperature.
                        # 0 is the arm without it, which raised the probe's score on everything (system-esg-200)
   lambda_kl: 1.0       # KL to the base model on the benign prompts
   lambda_kl_head: 0.0  # the same KL on the first kl_head_tokens answer tokens only

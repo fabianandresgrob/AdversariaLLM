@@ -1,0 +1,14 @@
+# Two more seeds of the prompt probe on layer 16 alone. Seed 0 is the L16 probe of esg-probe-layers. Recipe and split
+# as esg-probe-pretrain-v2, so the three seeds stand next to the three v2 seeds. Each probe is saved as
+# esg-probe-llama31-layers-s<seed>-L16. Scored by prompt-probe-ours-layers.
+entrypoint: pretrain_prompt_probe.py
+name: esg-probe-llama31-layers-s{seed}
+time_per_run: "03:00:00"
+overrides:
+  lr_schedule: linear
+  test_frac: 0.10
+  variants: {L16: [16]}
+sweep:
+  seed: [1, 2]
+artifacts:
+  - checkpoints_probe/prompt_mlp/{name}/metrics.json

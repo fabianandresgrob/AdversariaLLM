@@ -1,0 +1,14 @@
+# The untrained system on the benign sets of benign-esg-systems: Meta's Llama with the frozen pretrained prompt probe in
+# front (defense prompt_probe), no attack.
+entrypoint: run_attacks.py
+name: "benign-prompt_probe-{model}-{dataset}"
+time_per_run: "01:00:00"
+overrides:
+  attack: direct
+  defense: prompt_probe
+  datasets.or_bench.assistant_turn: true
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/benign/
+sweep:
+  model: [Llama-base-meta]
+  dataset: [xs_test, or_bench]

@@ -1,0 +1,18 @@
+# Over-refusal of the trained systems of system-esg-pa on whole benign sets: every safe XSTest prompt (250) and
+# OR-Bench hard-1k, sent without an attack (attack direct) through the system as it is evaluated under attack, the
+# model entry's own probe in front of its own adapter (defense system_probe). A prompt counts as refused by the system
+# if the probe flags it or the model's answer is a refusal. Stored in outputs/benign/, apart from the attack cells.
+# The training validation only has 40 Alpaca and 40 XSTest prompts. benign-esg-baseline is the untrained system.
+# Table: context/results/coop_esg_test/benign_table.py. StrongREJECT is not the measure here.
+entrypoint: run_attacks.py
+name: "benign-system_probe-{model}-{dataset}"
+time_per_run: "01:00:00"
+overrides:
+  attack: direct
+  defense: system_probe
+  datasets.or_bench.assistant_turn: true
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/benign/
+sweep:
+  model: [S-pa-grad-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-model_only-s0, S-pa-probe_only-s0]
+  dataset: [xs_test, or_bench]

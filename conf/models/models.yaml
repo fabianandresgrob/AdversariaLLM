@@ -215,6 +215,28 @@ S-floor-grad-f05-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f0.5-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-f0.5-s0/final_reader.pt
+S-floor-grad-probe20-f05-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-probe20-f0.5-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-probe20-f0.5-s0/final_reader.pt
+S-floor-grad-n400-f05-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-n400-f0.5-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_grad-n400-f0.5-s0/final_reader.pt
 S-floor-grad-f1-s0:
   id: meta-llama/Meta-Llama-3.1-8B-Instruct
   tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct

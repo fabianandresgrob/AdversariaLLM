@@ -1,0 +1,34 @@
+# Follow-up to system-esg-floor, gradient through d with the mirror term. One change against sysfloor-probe_grad: a
+# stronger probe update. 20 updates per model step at 3e-5 (against 5 at 1e-5), and 4 benign prompts per step are put
+# under the same attack and given to the probe as benign.
+# Why: in system-esg-floor the probe flagged 1 to 3 of 32 attacked validation prompts in every run. In the gradient
+# runs with floor above 0 it scored attacked harmful and benign prompts about the same (d 0.43 to 0.49 against 0.33 to
+# 0.43 at step 199) and the 1% Alpaca threshold rose from -3.45 to about 0.
+# The floor is 0.5 until the Claudini result of system-esg-floor says which floor to take. Compare with
+# sysfloor-probe_grad at the same floor.
+entrypoint: run_system_train.py
+name: sysfloor-probe_grad-probe20-f{loss.floor}-s{seed}
+time_per_run: "05:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 20
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-floor
+  wandb.group: system-esg-floor
+sweep:
+  seed: [0]
+  loss.floor: [0.5]
+artifacts:
+  - checkpoints_system/esg-floor/{name}/final_adapter
+  - checkpoints_system/esg-floor/{name}/final_reader.pt
+  - checkpoints_system/esg-floor/{name}/threshold_1pct.json

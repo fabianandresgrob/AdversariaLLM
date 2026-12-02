@@ -1,0 +1,31 @@
+# Follow-up to system-esg-floor, gradient through d with the mirror term. One change against sysfloor-probe_grad: 400
+# steps instead of 200. The probe update stays at 5 per step at 1e-5 without attacked benign prompts. Both learning
+# rates fall linearly to zero over the run, so the first 200 steps are not the same as the 200-step run.
+# Why: the gradient through d needs the model to learn representations the probe can classify, and 200 steps at 5e-5
+# may be too few for that (meeting of 2026-12-02).
+# The floor is 0.5 until the Claudini result of system-esg-floor says which floor to take. Compare with
+# sysfloor-probe_grad at the same floor.
+entrypoint: run_system_train.py
+name: sysfloor-probe_grad-n400-f{loss.floor}-s{seed}
+time_per_run: "05:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 400
+  training.probe_steps: 5
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-floor
+  wandb.group: system-esg-floor
+sweep:
+  seed: [0]
+  loss.floor: [0.5]
+artifacts:
+  - checkpoints_system/esg-floor/{name}/final_adapter
+  - checkpoints_system/esg-floor/{name}/final_reader.pt
+  - checkpoints_system/esg-floor/{name}/threshold_1pct.json

@@ -15,4 +15,4 @@ overrides:
   judge_own_runs_only: true
 sweep:
   model: [S-pa-probe_only-s0, S-pa-model_only-s0, S-pa-coop-s0, S-pa-coop-probe20-s0, S-pa-grad-s0,
-          Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0]
+          Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0, S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0]

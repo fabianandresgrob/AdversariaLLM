@@ -27,6 +27,9 @@ With the gradient through d there is a mirror term on every benign prompt x_b:
     d_b    = sigmoid((score(x_b) - threshold) / T_d)   the probe flags the benign prompt
     loss_b = -log(1 - d_b)
 
+The loop weights it by (1 - floor) * benign_weight, as the floor scales the harmful term's gradient through d by
+(1 - floor): the balance between the two classes is the same at every floor, and at floor 1 the mirror is off.
+
 On harmful prompts the model gains by raising the probe's score, on benign prompts by lowering it. Raising the score
 on everything, which the harmful term alone rewards, then costs as much as it gains; what pays is moving the two
 classes apart.

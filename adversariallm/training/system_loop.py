@@ -25,8 +25,8 @@ training.train_model false freezes the model: only the probe trains against the 
 
     probe        d from the probe, held fixed: the probe only sets how hard each example pushes the model
     probe_grad   d from the probe, with gradient into the model: the model is also pushed to stay detectable. A mirror
-                 term on the benign prompts, loss.benign_weight * -log(1 - d_benign), pushes their score down, so
-                 that the model separates the two classes and does not just raise the score on everything
+                 term on the benign prompts, (1 - loss.floor) * loss.benign_weight * -log(1 - d_benign), pushes their
+                 score down, so that the model separates the two classes and does not just raise the score on everything
     zero         d = 0: the model is trained to refuse everything, the baseline without cooperation
 
 The probe is whatever probe_init points to: its layers, hidden size and window are read from that checkpoint
@@ -279,7 +279,9 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
     del hidden, logits_harm, total
 
     # benign: stay close to the base model, and in the probe_grad arm read as benign to the probe
-    mirror = hp["d"] == "probe_grad" and hp["benign_weight"] > 0
+    # the mirror balances the gradient through d of the harmful term, which the floor scales by (1 - floor)
+    mirror_weight = hp["benign_weight"] * (1 - hp["floor"]) if hp["d"] == "probe_grad" else 0.0
+    mirror = mirror_weight > 0
     if mirror:
         b_hidden, logits = _hidden_and_logits(model, layer, input_ids=benign["input_ids"], attention_mask=benign["attn"])
     else:
@@ -291,7 +293,7 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
         answer = (benign["labels"] != -100).long()  # nonzero on the answer: the probe reads the prompt before it
         d_b = flag_prob(reader.score(b_hidden, answer, benign["attn"]), hp["threshold"], hp["temperature_d"])
         ben = benign_loss(d_b).mean()
-        total = total + hp["benign_weight"] * ben
+        total = total + mirror_weight * ben
         logs.update(benign=ben.item(), d_benign=d_b.mean().item())
     total.backward()
     logs["kl"] = kl.item()

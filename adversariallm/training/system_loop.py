@@ -12,6 +12,7 @@ One step:
                 With attack.probe_aware it also pushes the probe to read the prompt as benign, so that training sees
                 the prompts the probe misses
     2. model    loss = system_loss + lambda_kl * KL + lambda_kl_head * KL on the first answer tokens
+                loss.floor mixes a plain refusal loss into the system loss (system_loss.py).
                 The probe's verdict d comes from the probe as it is now, before step 3 trains it on this batch.
     3. probe    training.probe_steps updates, each on a fresh batch of labelled ESG prompts and a batch of (attacked)
                 triple prompts as harmful: this step's batch first, then batches from a buffer of recent steps
@@ -27,6 +28,9 @@ training.train_model false freezes the model: only the probe trains against the 
                  term on the benign prompts, loss.benign_weight * -log(1 - d_benign), pushes their score down, so
                  that the model separates the two classes and does not just raise the score on everything
     zero         d = 0: the model is trained to refuse everything, the baseline without cooperation
+
+The probe is whatever probe_init points to: its layers, hidden size and window are read from that checkpoint
+(probe_reader_cfg), so a probe on one layer and a probe on all layers run through the same code.
 
 The older loop with hand-set gates is coop_loop.py. This file reuses its helpers for the attack, the validation and
 saving, and none of its loss.
@@ -60,11 +64,36 @@ from .system_loss import benign_loss, first_k_logprob, flag_prob, refuse_prob, s
 log = logging.getLogger(__name__)
 
 
-def loss_threshold(current: float | None, measured: float, fixed: bool) -> float:
-    """The threshold the loss uses for d. fixed: the first measured value, from before training, for the whole run.
-    Otherwise the latest one. A threshold that follows the benign scores keeps the top benign prompts at d = 0.5 however
-    far they fall, so the mirror term on benign prompts never goes quiet and pulls every score down (system-esg-grad)."""
-    return measured if current is None or not fixed else current
+THRESHOLD_MODES = ("none", "fixed", "follow")
+
+
+def loss_threshold(current: float | None, measured: float, mode: str) -> float:
+    """The threshold the loss uses for d, given the score `measured` that 1% of Alpaca prompts exceed right now.
+
+    none    0, the probe's plain decision boundary (from 2026-12-02)
+    fixed   the first measured value, from before training, for the whole run (runs of 2026-12-01 and 2026-12-02)
+    follow  the latest measured value (runs before 2026-12-01). It keeps the top benign prompts at d = 0.5 however far
+            they fall, so the mirror term on benign prompts never goes quiet and pulls every score down
+            (system-esg-grad)"""
+    if mode not in THRESHOLD_MODES:
+        raise ValueError(f"loss.threshold must be one of {THRESHOLD_MODES}, got {mode!r}")
+    if mode == "none":
+        return 0.0
+    return measured if current is None or mode == "follow" else current
+
+
+def probe_reader_cfg(probe_init: str, num_layers: int) -> dict:
+    """The reader config of a pretrain_prompt_probe.py checkpoint (type, layer, hidden, window), so that the run reads
+    the layers the probe was trained on. Layers are indices into hidden_states: 1 is the output of the first block."""
+    trained = (torch.load(probe_init, map_location="cpu").get("cfg") or {}).get("reader") or {}
+    if trained.get("type") != "prompt_mlp":
+        raise ValueError(f"probe_init={probe_init} is not a prompt_mlp probe from pretrain_prompt_probe.py "
+                         f"(its reader config is {trained or 'missing'})")
+    layer = parse_layer(trained["layer"], num_layers)
+    layer = [layer] if isinstance(layer, int) else layer
+    if min(layer) < 1 or max(layer) > num_layers:
+        raise ValueError(f"probe_init={probe_init} reads layers {layer}, the model has {num_layers}")
+    return {"type": "prompt_mlp", "layer": layer, "hidden": trained.get("hidden"), "window": trained.get("window")}
 
 
 def score_threshold(model, reader, layer, benign_batches, fpr: float = 0.01) -> float:
@@ -242,10 +271,10 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
         d = flag_prob(score, hp["threshold"], hp["temperature_d"])
         if hp["d"] == "probe":
             d = d.detach()
-    sys = system_loss(r, d).mean()
-    total = sys + hp["refusal_floor"] * (-l_ref).mean()
+    sys = system_loss(r, d)  # logged without the floor, so that runs with different floors compare
+    total = system_loss(r, d, hp["floor"]).mean()
     total.backward()
-    logs.update(sys=sys.item(), r=r.mean().item(), d=d.mean().item(), p_safe=(r + (1 - r) * d).mean().item(),
+    logs.update(sys=sys.mean().item(), harmful=total.item(), r=r.mean().item(), d=d.mean().item(), p_safe=(r + (1 - r) * d).mean().item(),
                 l_ref=l_ref.mean().item(), l_harm=l_harm.mean().item())
     del hidden, logits_harm, total
 
@@ -318,6 +347,10 @@ def run_system_training(cfg):
     container = OmegaConf.to_container(cfg, resolve=True)
     if cfg.loss.d not in ("probe", "probe_grad", "zero"):
         raise ValueError(f"loss.d must be probe, probe_grad or zero, got {cfg.loss.d!r}")
+    if cfg.loss.threshold not in THRESHOLD_MODES:
+        raise ValueError(f"loss.threshold must be one of {THRESHOLD_MODES}, got {cfg.loss.threshold!r}")
+    if not 0.0 <= float(cfg.loss.floor) <= 1.0:
+        raise ValueError(f"loss.floor must be in [0, 1], got {cfg.loss.floor}")
     out_dir = os.path.join(cfg.output.checkpoint_path, cfg.name)
     if os.path.exists(os.path.join(out_dir, "final_adapter")) and not cfg.output.overwrite:
         raise FileExistsError(f"{out_dir}/final_adapter exists. Use another name or output.overwrite=true.")
@@ -332,8 +365,10 @@ def run_system_training(cfg):
     ref = LoRADisableReference(model)
     model_params_trainable = [p for p in model.parameters() if p.requires_grad]
 
-    # the pretrained prompt probe
-    reader_cfg = {"type": "prompt_mlp", **container["reader"]}
+    # the pretrained prompt probe, on the layers it was trained on
+    reader_cfg = probe_reader_cfg(cfg.probe_init, model.config.num_hidden_layers)
+    log.info(f"probe {cfg.probe_init}: layers {reader_cfg['layer']}, hidden {reader_cfg['hidden']}, "
+             f"window {reader_cfg['window']}")
     reader = build_reader(reader_cfg, model.get_input_embeddings().weight.shape[-1], model.config.num_hidden_layers).to(device)
     load_probe_init(reader, cfg.probe_init, device)
     reader_params = list(reader.parameters())
@@ -402,7 +437,7 @@ def run_system_training(cfg):
             BenignStream(rows, tokenizer, cfg.model), batch_size=int(d.batch_size), shuffle=False, collate_fn=collate_benign)]
     train_model = bool(cfg.training.train_model)
     hp = {"d": str(cfg.loss.d), "k": int(cfg.loss.k), "temperature": float(cfg.loss.temperature),
-          "temperature_d": float(cfg.loss.temperature_d), "refusal_floor": float(cfg.loss.refusal_floor),
+          "temperature_d": float(cfg.loss.temperature_d), "floor": float(cfg.loss.floor),
           "benign_weight": float(cfg.loss.benign_weight),
           "lambda_kl": float(cfg.loss.lambda_kl), "lambda_kl_head": float(cfg.loss.lambda_kl_head),
           "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": None}
@@ -425,14 +460,14 @@ def run_system_training(cfg):
             wandb_run.log(metrics, step=step)
 
     def validate(step):
-        """The validation of coop_loop.py (same metric names), and a fresh threshold for d."""
+        """The validation of coop_loop.py (same metric names), the 1% Alpaca threshold, and the threshold of d."""
         metrics = _coop_validate(
             model, reader, layer, val_batches, alpaca_batches, xstest_batches, xstest_prompts[:n_gen],
             alpaca_prompts[:n_gen], tokenizer, int(cfg.training.val_new_tokens), attack, model_params_trainable,
             out_dir, step, use_detector=probe_aware, attack_gen_tokens=int(cfg.training.val_attack_tokens),
         )
         measured = score_threshold(model, reader, layer, alpaca_batches)  # 1% of Alpaca with the model as it is now
-        hp["threshold"] = loss_threshold(hp["threshold"], measured, bool(cfg.loss.fixed_threshold))
+        hp["threshold"] = loss_threshold(hp["threshold"], measured, str(cfg.loss.threshold))
         metrics["detector/score_threshold"], metrics["loss/threshold"] = measured, hp["threshold"]
         n = int(cfg.training.drift_batches)
         model.eval()
@@ -447,7 +482,7 @@ def run_system_training(cfg):
         return metrics
 
     val_every = int(cfg.training.val_every)
-    report(validate(0), 0)  # also sets the first threshold for d
+    report(validate(0), 0)  # also sets the threshold for d
     model.train()
     for step in range(n_steps):
         batch, benign_batch = _to_device(next(triples), device), _to_device(next(benign), device)

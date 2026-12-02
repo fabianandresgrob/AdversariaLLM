@@ -1,12 +1,12 @@
 # As system-esg-grad with the mirror term (loss.benign_weight 1), and the loss threshold fixed at its value from before
-# training (loss.fixed_threshold, the default from 2026-12-01). In system-esg-grad the threshold followed the Alpaca
+# training (loss.threshold fixed, called loss.fixed_threshold until 2026-12-02). In system-esg-grad the threshold followed the Alpaca
 # scores, the mirror term kept pushing the benign prompts down, and the harmful scores slid down with them.
 entrypoint: run_system_train.py
 name: sysgrad-fixed-bw{loss.benign_weight}-s{seed}
 time_per_run: "02:30:00"
 overrides:
   loss.d: probe_grad
-  loss.fixed_threshold: true
+  loss.threshold: fixed
   attack.enabled: true
   loss.lambda_kl_head: 3.0
   training.n_steps: 200

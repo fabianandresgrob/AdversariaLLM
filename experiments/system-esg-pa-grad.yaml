@@ -9,7 +9,7 @@ time_per_run: "03:00:00"
 overrides:
   loss.d: probe_grad
   loss.benign_weight: 1.0
-  loss.fixed_threshold: true
+  loss.threshold: fixed
   attack.enabled: true
   attack.probe_aware: true
   loss.lambda_kl_head: 3.0

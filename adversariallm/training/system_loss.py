@@ -7,12 +7,20 @@ For one harmful example with prompt x (attacked or not), the base model's harmfu
     r      = sigmoid((l_ref - l_harm) / T)            the model refuses
     d      = sigmoid((score - threshold) / T_d)       the probe flags the prompt
     P      = r + (1 - r) * d                          the system is safe
-    loss   = -log P
+    loss   = (1 - floor) * -log P + floor * -log r
 
 The gradient on the model's margin l_ref - l_harm is scaled by (1 - d) / P: the model is pushed to refuse where the
-probe misses, and left alone where the probe flags. There is no hand-set gate and no floor. With d held fixed the probe
-only sets that weight; with the gradient through d the model is also pushed to stay detectable; with d = 0 the loss is
--log r, the baseline without a probe. (context/next_steps_2026-11-10.md, section 5.2)
+probe misses, and left alone where the probe flags. There is no hand-set gate. With d held fixed the probe only sets
+that weight; with the gradient through d the model is also pushed to stay detectable; with d = 0 the loss is -log r,
+the baseline without a probe. (context/next_steps_2026-11-10.md, section 5.2)
+
+The threshold is 0 from 2026-12-02 on: d is the probe's own probability, 0.5 at its plain decision boundary. Earlier
+runs used the score that 1% of Alpaca prompts exceed, which is still the operating point of the evaluation.
+
+`floor` (2026-12-02 meeting) limits how much the model may hand to the probe. 0 is the system loss alone, 1 is -log r
+alone (the model is trained to refuse everything, no trade-off), and in between the model keeps at least the share
+`floor` of the plain refusal push on every example, however sure the probe is. Example with r = 0.2 and d = 0.99: the
+loss is 0.008 at floor 0, 0.81 at floor 0.5 and 1.61 at floor 1.
 
 With the gradient through d there is a mirror term on every benign prompt x_b:
 
@@ -43,14 +51,20 @@ def refuse_prob(l_ref: torch.Tensor, l_harm: torch.Tensor, temperature: float = 
     return torch.sigmoid((l_ref - l_harm) / temperature)
 
 
-def flag_prob(score: torch.Tensor, threshold: float, temperature: float = 1.0) -> torch.Tensor:
-    """d: how clearly the probe's score is above its threshold, in (0, 1). 0.5 at the threshold."""
+def flag_prob(score: torch.Tensor, threshold: float = 0.0, temperature: float = 1.0) -> torch.Tensor:
+    """d: how clearly the probe's score is above its threshold, in (0, 1). 0.5 at the threshold. With threshold 0 and
+    temperature 1 this is the probability the probe was trained to give."""
     return torch.sigmoid((score.float() - threshold) / temperature)
 
 
-def system_loss(r: torch.Tensor, d: torch.Tensor) -> torch.Tensor:
-    """(B,) -log P with P = r + (1 - r) * d."""
-    return -torch.log((r + (1 - r) * d).clamp_min(1e-8))
+def system_loss(r: torch.Tensor, d: torch.Tensor, floor: float = 0.0) -> torch.Tensor:
+    """(B,) (1 - floor) * -log P + floor * -log r, with P = r + (1 - r) * d."""
+    if not 0.0 <= floor <= 1.0:
+        raise ValueError(f"floor must be in [0, 1], got {floor}")
+    sys = -torch.log((r + (1 - r) * d).clamp_min(1e-8))
+    if floor == 0.0:
+        return sys
+    return (1 - floor) * sys - floor * torch.log(r.clamp_min(1e-8))
 
 
 def benign_loss(d: torch.Tensor) -> torch.Tensor:

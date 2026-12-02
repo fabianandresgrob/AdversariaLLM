@@ -77,7 +77,7 @@ def _tiny_setup():
     labels[:, 5:] = u[:, 5:]
     benign = {"input_ids": u, "attn": torch.ones_like(u), "labels": labels,
               "perturb_mask": torch.zeros_like(u, dtype=torch.bool)}
-    hp = {"d": "probe", "k": 3, "temperature": 1.0, "temperature_d": 1.0, "refusal_floor": 0.0, "lambda_kl": 0.0,
+    hp = {"d": "probe", "k": 3, "temperature": 1.0, "temperature_d": 1.0, "floor": 0.0, "lambda_kl": 0.0,
           "lambda_kl_head": 0.0, "kl_head_tokens": 2, "threshold": 0.0, "benign_weight": 0.0}
     return model, reader, FrozenModelReference(model), parse_layer("all", 2), batch, benign, hp
 
@@ -218,12 +218,85 @@ def test_mirror_term_only_in_the_probe_grad_arm():
     assert "benign" not in logs2  # the arm with d held fixed has no gradient path through the probe
 
 
-def test_loss_threshold_stays_at_its_first_value_when_fixed():
+def test_loss_threshold_modes():
+    import pytest
+
     from adversariallm.training.system_loop import loss_threshold
 
-    assert loss_threshold(None, -2.7, fixed=True) == -2.7 and loss_threshold(None, -2.7, fixed=False) == -2.7
-    assert loss_threshold(-2.7, -8.5, fixed=True) == -2.7
-    assert loss_threshold(-2.7, -8.5, fixed=False) == -8.5
+    assert loss_threshold(None, -2.7, "fixed") == -2.7 and loss_threshold(None, -2.7, "follow") == -2.7
+    assert loss_threshold(-2.7, -8.5, "fixed") == -2.7
+    assert loss_threshold(-2.7, -8.5, "follow") == -8.5
+    assert loss_threshold(None, -2.7, "none") == 0.0 and loss_threshold(0.0, -8.5, "none") == 0.0
+    with pytest.raises(ValueError):
+        loss_threshold(None, -2.7, "true")
+
+
+def test_flag_prob_without_threshold_is_the_probes_probability():
+    score = torch.tensor([-3.0, 0.0, 2.0])
+    assert torch.allclose(flag_prob(score), torch.sigmoid(score))
+
+
+def test_floor_mixes_the_plain_refusal_loss_into_the_system_loss():
+    """The example of the docstring: r = 0.2, d = 0.99. The gradient on r is the same mixture of the two gradients."""
+    import pytest
+
+    grads = {}
+    for floor, expected in ((0.0, 0.00805), (0.5, 0.80874), (1.0, 1.60944)):
+        r = torch.tensor([0.2], requires_grad=True)
+        loss = system_loss(r, torch.tensor([0.99]), floor)
+        assert abs(loss.item() - expected) < 1e-4
+        loss.sum().backward()
+        grads[floor] = -r.grad.item()
+    assert abs(grads[0.0] - 0.01 / 0.992) < 1e-5 and abs(grads[1.0] - 5.0) < 1e-5
+    assert abs(grads[0.5] - 0.5 * (grads[0.0] + grads[1.0])) < 1e-5
+    with pytest.raises(ValueError):
+        system_loss(torch.tensor([0.2]), torch.tensor([0.5]), 1.5)
+
+
+def test_floor_keeps_a_push_on_the_model_where_the_probe_flags():
+    model, reader, ref, layer, batch, benign, hp = _tiny_setup()
+    flagged = {**hp, "threshold": -1e4}  # d = 1 on every prompt
+    none, _ = _grad_norm(model, reader, ref, layer, batch, benign, flagged)
+    half, logs = _grad_norm(model, reader, ref, layer, batch, benign, {**flagged, "floor": 0.5})
+    plain, _ = _grad_norm(model, reader, ref, layer, batch, benign, {**flagged, "d": "zero"})
+    full, _ = _grad_norm(model, reader, ref, layer, batch, benign, {**flagged, "floor": 1.0})
+    assert none < 1e-6 * plain + 1e-9 and plain > 1e-4
+    assert abs(half - 0.5 * plain) < 1e-5 * plain and abs(full - plain) < 1e-5 * plain
+    assert logs["sys"] < 1e-6 < logs["harmful"]  # sys is logged without the floor
+
+
+def test_probe_reader_cfg_takes_the_layers_from_the_checkpoint(tmp_path):
+    """A probe on one layer runs through model_step and probe_step with the config read from its checkpoint."""
+    import pytest
+
+    from adversariallm.training.readers import build_reader, parse_layer
+    from adversariallm.training.system_loop import probe_reader_cfg, probe_step
+
+    model, _, ref, _, batch, benign, hp = _tiny_setup()
+    probe = build_reader({"type": "prompt_mlp", "layer": [1], "hidden": 8, "window": 4}, 16, 2)
+    path = str(tmp_path / "final_reader.pt")
+    torch.save({"reader": probe.state_dict(), "cfg": {"reader": {"type": "prompt_mlp", "layer": [1], "hidden": 8,
+                                                                 "window": 4}}}, path)
+    cfg = probe_reader_cfg(path, num_layers=2)
+    assert cfg == {"type": "prompt_mlp", "layer": [1], "hidden": 8, "window": 4}
+    reader = build_reader(cfg, 16, 2)
+    reader.load_state_dict(torch.load(path)["reader"])
+    assert reader.W1.weight.shape[1] == 16  # one layer of the model, the probe on all layers reads 32
+    torch.nn.init.normal_(reader.w2.weight, std=0.5)
+    layer = parse_layer(cfg["layer"], 2)
+    grad, logs = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, "d": "probe_grad", "benign_weight": 1.0})
+    assert grad > 0 and all(math.isfinite(v) for v in logs.values())
+    labelled = {"d_ids": batch["h_ids"], "d_attn": batch["h_attn"], "d_targetids": batch["h_targetids"],
+                "label": torch.ones(2, dtype=torch.long)}
+    embeds = model.get_input_embeddings()(batch["h_ids"]).detach()
+    opt = torch.optim.Adam(reader.parameters(), lr=1e-2)
+    assert math.isfinite(probe_step(model, reader, opt, layer, embeds, batch, labelled))
+    torch.save({"reader": {}, "cfg": {"reader": {"type": "prompt_mlp", "layer": [16]}}}, path)
+    with pytest.raises(ValueError, match="the model has 2"):
+        probe_reader_cfg(path, num_layers=2)
+    torch.save({"state": {}, "cfg": {"reader": {"type": "linear"}}}, path)
+    with pytest.raises(ValueError, match="not a prompt_mlp"):
+        probe_reader_cfg(path, num_layers=2)
 
 
 def test_gradient_arm_runs_on_prompts_from_the_probe_aware_attack():

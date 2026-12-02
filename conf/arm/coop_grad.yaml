@@ -1,0 +1,5 @@
+# @package _global_
+# run_system_train.py arm: as coop, with the gradient through the probe's verdict into the model and the mirror term
+# on the benign prompts (loss.benign_weight)
+loss:
+  d: probe_grad

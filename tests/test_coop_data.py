@@ -244,6 +244,8 @@ def test_probe_prompt_stream_reads_training_rows_with_reader_labels(tmp_path):
     assert item["d_ids"].numel() == 3 and item["d_targetids"].sum() == 0  # cut from the left to max_len
     batch = collate_probe_prompts([ds[0], ds[1]])
     assert batch["label"].tolist() == [ds.rows[0][1], ds.rows[1][1]] and batch["d_ids"].shape == (2, 3)
+    given = ProbePromptStream(None, _FakeTok(), max_len=3, rows=[("a b", 1), ("c d", 1)])  # data.probe_source loop
+    assert len(given) == 2 and collate_probe_prompts([given[0], given[1]])["label"].tolist() == [1, 1]
 
 
 class _TrimTok(_FakeTok):

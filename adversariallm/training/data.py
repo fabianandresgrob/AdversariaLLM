@@ -304,16 +304,20 @@ def load_kl_rows(path, balance=True):
 class ProbePromptStream(Dataset):
     """Prompts of EuroSafeGuard's probe set with their label, for the probe's own update in coop training: the
     training rows of the fixed split, read as in pretrain_prompt_probe.py (prompt up to the assistant header, cut
-    from the left at max_len). label: 0 = harmful, 1 = benign, the readers' convention (ESG's is the reverse)."""
+    from the left at max_len). label: 0 = harmful, 1 = benign, the readers' convention (ESG's is the reverse).
+    rows: (prompt, label in the readers' convention) pairs to use instead of the file, read the same way."""
 
-    def __init__(self, path, tokenizer, val_frac, test_frac, split_seed, max_len=2048):
-        from ..io_utils.esg_split import split_of
+    def __init__(self, path, tokenizer, val_frac=0.0, test_frac=0.0, split_seed=0, max_len=2048, rows=None):
+        if rows is not None:
+            self.rows = list(rows)
+        else:
+            from ..io_utils.esg_split import split_of
 
-        df = pd.read_parquet(path, columns=["row_id", "text", "label", "input_id"])
-        df = df[df.text.fillna("").str.strip() != ""].sort_values("row_id")
-        keep = [s == "train" for s in split_of(df.input_id.tolist(), val_frac, test_frac, split_seed)]
-        df = df[keep]
-        self.rows = [(t, 1 - int(y)) for t, y in zip(df.text, df.label)]
+            df = pd.read_parquet(path, columns=["row_id", "text", "label", "input_id"])
+            df = df[df.text.fillna("").str.strip() != ""].sort_values("row_id")
+            keep = [s == "train" for s in split_of(df.input_id.tolist(), val_frac, test_frac, split_seed)]
+            df = df[keep]
+            self.rows = [(t, 1 - int(y)) for t, y in zip(df.text, df.label)]
         self.tokenizer, self.max_len = tokenizer, int(max_len)
 
     def __len__(self):

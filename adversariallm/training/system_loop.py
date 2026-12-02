@@ -97,6 +97,19 @@ def probe_reader_cfg(probe_init: str, num_layers: int) -> dict:
     return {"type": "prompt_mlp", "layer": layer, "hidden": trained.get("hidden"), "window": trained.get("window")}
 
 
+def scratch_reader_cfg(scratch, num_layers: int) -> dict:
+    """The reader config of a new prompt_mlp probe with random weights (probe_init null), from the probe_scratch block
+    of the config: layer, hidden, window. Layers as in probe_reader_cfg."""
+    layer = parse_layer(scratch["layer"], num_layers)
+    layer = [layer] if isinstance(layer, int) else list(layer)
+    if min(layer) < 1 or max(layer) > num_layers:
+        raise ValueError(f"probe_scratch.layer={layer}, the model has {num_layers} layers")
+    return {"type": "prompt_mlp", "layer": layer, "hidden": int(scratch["hidden"]), "window": int(scratch["window"])}
+
+
+PROBE_SOURCES = ("esg", "loop")
+
+
 def score_threshold(model, reader, layer, benign_batches, fpr: float = 0.01) -> float:
     """The probe score that `fpr` of the benign calibration prompts exceed (clean prompts, the model as it is now)."""
     scores = []
@@ -352,6 +365,8 @@ def run_system_training(cfg):
         raise ValueError(f"loss.d must be probe, probe_grad or zero, got {cfg.loss.d!r}")
     if cfg.loss.threshold not in THRESHOLD_MODES:
         raise ValueError(f"loss.threshold must be one of {THRESHOLD_MODES}, got {cfg.loss.threshold!r}")
+    if cfg.data.probe_source not in PROBE_SOURCES:
+        raise ValueError(f"data.probe_source must be one of {PROBE_SOURCES}, got {cfg.data.probe_source!r}")
     if not 0.0 <= float(cfg.loss.floor) <= 1.0:
         raise ValueError(f"loss.floor must be in [0, 1], got {cfg.loss.floor}")
     out_dir = os.path.join(cfg.output.checkpoint_path, cfg.name)
@@ -368,12 +383,15 @@ def run_system_training(cfg):
     ref = LoRADisableReference(model)
     model_params_trainable = [p for p in model.parameters() if p.requires_grad]
 
-    # the pretrained prompt probe, on the layers it was trained on
-    reader_cfg = probe_reader_cfg(cfg.probe_init, model.config.num_hidden_layers)
-    log.info(f"probe {cfg.probe_init}: layers {reader_cfg['layer']}, hidden {reader_cfg['hidden']}, "
+    # the pretrained prompt probe, on the layers it was trained on. probe_init null: a new probe with random weights
+    n_layers = model.config.num_hidden_layers
+    reader_cfg = (probe_reader_cfg(cfg.probe_init, n_layers) if cfg.probe_init
+                  else scratch_reader_cfg(cfg.probe_scratch, n_layers))
+    log.info(f"probe {cfg.probe_init or 'from scratch'}: layers {reader_cfg['layer']}, hidden {reader_cfg['hidden']}, "
              f"window {reader_cfg['window']}")
-    reader = build_reader(reader_cfg, model.get_input_embeddings().weight.shape[-1], model.config.num_hidden_layers).to(device)
-    load_probe_init(reader, cfg.probe_init, device)
+    reader = build_reader(reader_cfg, model.get_input_embeddings().weight.shape[-1], n_layers).to(device)
+    if cfg.probe_init:
+        load_probe_init(reader, cfg.probe_init, device)
     reader_params = list(reader.parameters())
     layer = parse_layer(reader_cfg["layer"], model.config.num_hidden_layers)
 
@@ -385,15 +403,21 @@ def run_system_training(cfg):
     val = TripleStream(d.triples, "val", limit=int(d.val_triples), seed=0, **triple_kw)
     kl_rows, kl_weights = load_kl_rows(d.kl_file, balance=True)
     kl_data = UtilityStream(tokenizer, cfg.model, rows=kl_rows, max_length=int(d.kl_max_length))
-    probe_prompts = ProbePromptStream(d.probe_prompts, tokenizer, float(d.val_frac), float(d.test_frac),
-                                      int(d.split_seed), max_len=int(d.probe_max_len))
+    if d.probe_source == "loop":  # the probe's benign prompts are the model's: the prompts of the KL file, label 1
+        probe_prompts = ProbePromptStream(None, tokenizer, max_len=int(d.probe_max_len), rows=[(q, 1) for q, _ in kl_rows])
+        probe_sampler = WeightedRandomSampler(kl_weights, num_samples=len(kl_rows), replacement=True)
+    else:
+        probe_prompts = ProbePromptStream(d.probe_prompts, tokenizer, float(d.val_frac), float(d.test_frac),
+                                          int(d.split_seed), max_len=int(d.probe_max_len))
+        probe_sampler = None
     log.info(f"{len(train)} of {train.n_all} train triples within {d.max_prompt_tokens} prompt tokens, {len(val)} val "
-             f"triples, {len(kl_rows)} benign prompts for the KL, {len(probe_prompts)} labelled prompts for the probe")
+             f"triples, {len(kl_rows)} benign prompts for the KL, {len(probe_prompts)} labelled prompts for the probe "
+             f"(data.probe_source {d.probe_source})")
     triples = _cycle(DataLoader(train, batch_size=int(d.batch_size), shuffle=True, collate_fn=collate_adv))
     benign = _cycle(DataLoader(kl_data, batch_size=int(d.batch_size), collate_fn=collate_util,
                                sampler=WeightedRandomSampler(kl_weights, num_samples=len(kl_rows), replacement=True)))
-    labelled = _cycle(DataLoader(probe_prompts, batch_size=int(d.probe_batch_size), shuffle=True,
-                                 collate_fn=collate_probe_prompts))
+    labelled = _cycle(DataLoader(probe_prompts, batch_size=int(d.probe_batch_size), shuffle=probe_sampler is None,
+                                 sampler=probe_sampler, collate_fn=collate_probe_prompts))
 
     # validation data: the val triples, Alpaca for the 1% threshold and a refusal rate, XSTest for over-refusal
     def benign_batches(name):

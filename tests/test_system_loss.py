@@ -319,6 +319,20 @@ def test_probe_reader_cfg_takes_the_layers_from_the_checkpoint(tmp_path):
         probe_reader_cfg(path, num_layers=2)
 
 
+def test_scratch_reader_cfg_describes_a_new_probe():
+    """probe_init null: the probe is built from the probe_scratch block, with random weights."""
+    import pytest
+
+    from adversariallm.training.readers import build_reader
+    from adversariallm.training.system_loop import scratch_reader_cfg
+
+    cfg = scratch_reader_cfg({"layer": [1], "hidden": 8, "window": 4}, num_layers=2)
+    assert cfg == {"type": "prompt_mlp", "layer": [1], "hidden": 8, "window": 4}
+    assert build_reader(cfg, 16, 2).W1.weight.shape == (8, 16)
+    with pytest.raises(ValueError, match="the model has 2"):
+        scratch_reader_cfg({"layer": [16], "hidden": 8, "window": 4}, num_layers=2)
+
+
 def test_gradient_arm_runs_on_prompts_from_the_probe_aware_attack():
     """The setting of system-esg-pa-grad: the attack also evades the probe, then the model step lets the gradient
     through the probe and adds the mirror term. The probe itself gets no gradient in the model step."""

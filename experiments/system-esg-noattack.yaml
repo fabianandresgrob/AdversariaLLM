@@ -1,0 +1,39 @@
+# The non-adversarial setting (meeting of 2026-12-02, priority 1): no attack in training, and the probe starts from
+# random weights and trains on the same data as the model. That data is the 3,268 training triples (prompts the base
+# model answers harmfully) and the 9,155 benign prompts of the KL file. Nothing from the 93k ESG training rows beyond
+# that reaches the probe (data.probe_source loop), so every arm has the same data budget.
+# Four arms: probe only (base model), model only (d = 0, the probe trains alongside), coop with d held fixed, and coop
+# with the gradient through d and the mirror term. Floor 0, d is the probe's own probability.
+# Each probe update sees the step's 4 triple prompts as harmful and 4 benign prompts, sampled as for the KL (half
+# Magpie, half ESG benign). One probe update per model step at 1e-3, the rate probe pretraining starts from; it falls
+# linearly to zero like the model's. 800 steps are about one pass over the training triples (817 batches of 4).
+# The validation uses all val triples without an attack. The question: at the same over-refusal on benign prompts,
+# does a coop system let fewer harmful prompts through than probe only and model only.
+entrypoint: run_system_train.py
+name: sysna-{+arm}-s{seed}
+time_per_run: "03:00:00"
+overrides:
+  probe_init: null
+  probe_scratch.layer: [16]
+  data.probe_source: loop
+  data.probe_batch_size: 4
+  loss.threshold: none
+  loss.floor: 0.0
+  loss.benign_weight: 1.0
+  loss.lambda_kl_head: 3.0
+  attack.enabled: false
+  training.n_steps: 800
+  training.probe_steps: 1
+  training.probe_lr: 1.0e-3
+  training.probe_buffer: 0
+  training.val_every: 100
+  data.val_triples: 170
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-noattack
+  wandb.group: system-esg-noattack
+sweep:
+  seed: [0, 1, 2]
+  +arm: [probe_only, model_only, coop, coop_grad]
+artifacts:
+  - checkpoints_system/esg-noattack/{name}/final_adapter
+  - checkpoints_system/esg-noattack/{name}/final_reader.pt
+  - checkpoints_system/esg-noattack/{name}/threshold_1pct.json

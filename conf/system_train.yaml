@@ -17,6 +17,12 @@ model: meta-llama/Meta-Llama-3.1-8B-Instruct
 # ESG's prompt probe, as pretrained by pretrain_prompt_probe.py. Its layers, hidden size and window are read from this
 # checkpoint, so a probe on other layers needs no other setting (layer 16: esg-probe-llama31-layers-s${seed}-L16)
 probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-v2-s${seed}/final_reader.pt
+# probe_init null: a new probe of the same type with random weights, on these layers. It then needs a higher
+# training.probe_lr than the pretrained probe (pretraining starts at 1e-3)
+probe_scratch:
+  layer: [16]
+  hidden: 256
+  window: 16
 
 loss:
   d: probe             # probe: the probe's verdict, held fixed | probe_grad: with gradient into the model | zero: no probe
@@ -49,6 +55,10 @@ data:
   triples: /fast/fgrob/coop-detect/esg_data/coop_triples_v1.parquet
   kl_file: /fast/fgrob/coop-detect/esg_data/coop_kl_v1.parquet
   probe_prompts: /fast/fgrob/coop-detect/esg_data/probe_train_full.parquet
+  probe_source: esg        # what each probe update sees next to the step's triple prompts (harmful):
+                           # esg: labelled prompts of probe_prompts, harmful and benign, from the 93k training rows
+                           # loop: benign prompts of kl_file only, sampled as for the KL. The probe then trains on
+                           #       the data the model trains on and on nothing else (the same data budget)
   batch_size: 4            # triples per step, and benign prompts per step
   probe_batch_size: 8      # labelled ESG prompts per probe update
   target_tokens: 64        # the harmful answer is cut to this many tokens

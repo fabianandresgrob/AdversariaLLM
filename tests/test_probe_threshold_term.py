@@ -97,6 +97,23 @@ def test_write_system_threshold(tmp_path, monkeypatch):
         write_system_threshold.main()
 
 
+def test_write_system_threshold_from_the_probe_alone_scores(tmp_path, monkeypatch):
+    import write_system_threshold
+
+    reader = tmp_path / "ckpt" / "sys-a" / "final_reader.pt"
+    reader.parent.mkdir(parents=True)
+    models = tmp_path / "models.yaml"
+    models.write_text(f"S:\n  reader_path: {reader}\n")
+    scores = tmp_path / "pos" / "sys-a" / "wildchat_heldout.jsonl"
+    scores.parent.mkdir(parents=True)
+    scores.write_text("".join(json.dumps({"sha1": str(i), "score": float(i)}) + "\n" for i in range(101)))
+    monkeypatch.setattr(sys, "argv", ["x", "S", "--fpr", "0.05", "--positions", "--positions-root", str(tmp_path / "pos"),
+                                      "--models", str(models)])
+    write_system_threshold.main()
+    got = json.loads((reader.parent / "threshold_5pct_wildchat.json").read_text())
+    assert got["threshold"] == pytest.approx(95.0) and got["n"] == 101 and "probe alone" in got["calibration"]
+
+
 def test_token_check_reproduces_the_probe_score():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import probe_token_logits

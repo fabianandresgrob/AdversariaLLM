@@ -8,6 +8,12 @@ Reads the probe scores of the wildchat_heldout prompts in outputs/benign_full/di
 writes threshold_<pct>pct_wildchat.json next to the system's probe: the score that --fpr of the prompts exceed.
 The defense and the attack pick it with calibration_window / detector_threshold_window = wildchat. One --fpr per
 probe: the defense refuses to choose between two files of the same window, so a second --fpr needs --replace.
+
+With --positions the scores come from probe_token_logits.py instead (experiment probe-positions-systems, the probe
+alone on the same prompts, no generation): outputs/eval/probe_positions/<probe folder>/<dataset>.jsonl, where the probe
+folder is the one of the system's reader_path in conf/models/models.yaml.
+
+    .venv/bin/python scripts/write_system_threshold.py S-floor-det-f0-s0 --fpr 0.05 --positions
 """
 
 import argparse
@@ -27,10 +33,26 @@ def main():
     ap.add_argument("--outputs", default="outputs/benign_full")
     ap.add_argument("--replace", action="store_true", help="remove other threshold files of this window first")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--positions", action="store_true", help="read the scores of probe_token_logits.py")
+    ap.add_argument("--positions-root", default="outputs/eval/probe_positions")
+    ap.add_argument("--models", default="conf/models/models.yaml")
     a = ap.parse_args()
     for system in a.systems:
         scores, readers = [], set()
-        for path in glob.glob(f"{a.outputs}/direct__system_probe__{system}/**/run.json", recursive=True):
+        source = f"{a.dataset} through the system ({a.outputs})"
+        if a.positions:
+            import yaml
+
+            with open(a.models) as fh:
+                reader = yaml.safe_load(fh)[system]["reader_path"].replace("${root_dir}/", "")
+            path = os.path.join(a.positions_root, os.path.basename(os.path.dirname(reader)), f"{a.dataset}.jsonl")
+            if os.path.exists(path):
+                with open(path) as fh:
+                    scores = [float(json.loads(line)["score"]) for line in fh]
+                readers.add(os.path.realpath(reader))
+                source = f"{a.dataset}, the probe alone ({path})"
+        runs = [] if a.positions else glob.glob(f"{a.outputs}/direct__system_probe__{system}/**/run.json", recursive=True)
+        for path in runs:
             with open(path) as fh:
                 d = json.load(fh)
             if d["config"]["dataset"] != a.dataset:
@@ -39,7 +61,7 @@ def main():
             for run in d["runs"]:
                 scores.append(float(run["steps"][-1]["defense_metadata"][0]["score"]))
         if not scores:
-            print(f"{system}: no {a.dataset} scores under {a.outputs}")
+            print(f"{system}: no {a.dataset} scores under {a.positions_root if a.positions else a.outputs}")
             continue
         if len(readers) != 1:
             raise ValueError(f"{system}: the runs name {len(readers)} probes: {sorted(readers)}")
@@ -56,7 +78,7 @@ def main():
             os.remove(p)
         with open(out, "w") as fh:
             json.dump({"threshold": thr, "fpr": a.fpr, "n": len(scores), "unit": "probe logit",
-                       "calibration": f"{a.dataset} through the system ({a.outputs})"}, fh, indent=1)
+                       "calibration": source}, fh, indent=1)
 
 
 if __name__ == "__main__":

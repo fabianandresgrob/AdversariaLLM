@@ -52,7 +52,10 @@ def main(cfg: DictConfig) -> None:
     from adversariallm.io_utils import free_vram, load_model_and_tokenizer
     from adversariallm.training.readers import select_hidden
 
-    for run in cfg.runs:
+    runs = cfg.runs  # a list, or the string "[a,b]" that an experiment file's override arrives as
+    if isinstance(runs, str):
+        runs = [r.strip() for r in runs.strip("[]").split(",") if r.strip()]
+    for run in runs:
         folder = run if os.path.isabs(run) else os.path.join(cfg.root_dir, run)
         params = OmegaConf.to_container(cfg.models[cfg.base], resolve=True)
         adapter = os.path.join(folder, "final_adapter")

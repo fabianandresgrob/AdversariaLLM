@@ -1,0 +1,27 @@
+# The fresh-probe check of system-esg-freshprobe on the untrained system: base Llama, the attack targets the
+# pretrained layer-16 probe.
+entrypoint: run_system_train.py
+name: freshprobe-base-s{seed}
+time_per_run: "04:00:00"
+overrides:
+  +arm: probe_only
+  probe_init: null
+  probe_scratch.layer: [16]
+  data.probe_source: esg
+  data.probe_batch_size: 16
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_target: frozen
+  attack.target_reader: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-L16/final_reader.pt
+  training.probe_benign_attacked: 4
+  training.n_steps: 100
+  training.probe_steps: 40
+  training.probe_lr: 1.0e-3
+  training.probe_buffer: 128
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-freshprobe
+  wandb.group: system-esg-freshprobe
+sweep:
+  seed: [0]

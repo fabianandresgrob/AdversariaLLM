@@ -379,7 +379,10 @@ def run_system_training(cfg):
     tokenizer.chat_template = AutoTokenizer.from_pretrained(model_params["tokenizer_id"]).chat_template
     device = next(model.parameters()).device
     _seed_everything(int(cfg.seed))
-    model = _attach_adapter(model)
+    # init_system: the model starts from the adapter of a trained system (with train_model false it stays that model)
+    init_dir = os.path.join(cfg.init_system_root, cfg.init_system) if cfg.init_system else None
+    init_adapter = os.path.join(init_dir, "final_adapter") if init_dir else None
+    model = _attach_adapter(model, init_adapter)
     ref = LoRADisableReference(model)
     model_params_trainable = [p for p in model.parameters() if p.requires_grad]
 
@@ -446,6 +449,12 @@ def run_system_training(cfg):
         raise ValueError(f"attack.probe_target must be current or frozen, got {cfg.attack.probe_target!r}")
     # frozen: the attack targets the probe as it was before training, so the attacked prompts do not follow the probe
     frozen = copy.deepcopy(reader).eval() if probe_aware and cfg.attack.probe_target == "frozen" else None
+    # attack.target_reader: the frozen target is another probe of the same shape, e.g. the trained system's own, so
+    # the probe that trains here is never the one the attack evades (the fresh-probe check)
+    target_reader = cfg.attack.target_reader or (os.path.join(init_dir, "final_reader.pt") if init_dir else None)
+    if frozen is not None and target_reader:
+        frozen.load_state_dict(torch.load(target_reader, map_location=device)["reader"])
+        log.info(f"attack target: frozen probe {target_reader}")
     if frozen is not None:
         _set_requires_grad(list(frozen.parameters()), False)
     target = frozen if frozen is not None else reader

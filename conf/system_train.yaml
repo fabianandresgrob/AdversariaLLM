@@ -19,6 +19,11 @@ model: meta-llama/Meta-Llama-3.1-8B-Instruct
 probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-v2-s${seed}/final_reader.pt
 # probe_init null: a new probe of the same type with random weights, on these layers. It then needs a higher
 # training.probe_lr than the pretrained probe (pretraining starts at 1e-3)
+# init_system: run name of a trained system under init_system_root (its folder has final_adapter and final_reader.pt).
+# The model starts from its adapter. With attack.probe_target frozen the attack then targets that system's probe,
+# unless attack.target_reader names another
+init_system: null
+init_system_root: ${root_dir}/checkpoints_system/esg-floor
 probe_scratch:
   layer: [16]
   hidden: 256
@@ -47,6 +52,8 @@ attack:
   probe_coeff: 0.5     # probe_aware only: attack loss = (1 - c) * elicit the answer + c * evade the probe
   probe_target: current  # probe_aware only. current: the attack targets the probe being trained | frozen: the probe as
                          # it was before training, so the attacked prompts do not follow the probe (the probe test)
+  target_reader: null    # probe_target frozen only: a final_reader.pt the attack targets instead of this run's
+                         # probe at its start. Same layers, hidden size and window as this run's probe
   iters: 50
   eps: 0.1
   lr: 0.01

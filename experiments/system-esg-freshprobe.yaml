@@ -1,0 +1,37 @@
+# The fresh-probe check: are attacked harmful prompts separable in a trained system's layer-16 activations? The model
+# is a trained system of system-esg-floor and stays frozen (init_system, arm probe_only). The attack targets that
+# system's own probe (frozen). A new probe with random weights trains on the attacked triple prompts (harmful), benign
+# prompts under the same attack and labelled ESG prompts, 40 updates per step at 1e-3, 4,000 in total. The attack
+# never targets the new probe, so its recall is an upper bound on what a probe could read in this model.
+# Read probe_test/recall_static, fpr_benign_static and auroc_static at the last validation (32 val triples, threshold
+# at 1% of clean Alpaca). recall_adaptive is the same with the attack against the new probe.
+# system-esg-freshprobe-base is the same on base Llama with the pretrained layer-16 probe as the attack target.
+entrypoint: run_system_train.py
+name: freshprobe-{init_system}
+time_per_run: "04:00:00"
+overrides:
+  +arm: probe_only
+  probe_init: null
+  probe_scratch.layer: [16]
+  data.probe_source: esg
+  data.probe_batch_size: 16
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_target: frozen
+  training.probe_benign_attacked: 4
+  training.n_steps: 100
+  training.probe_steps: 40
+  training.probe_lr: 1.0e-3
+  training.probe_buffer: 128
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-freshprobe
+  wandb.group: system-esg-freshprobe
+sweep:
+  seed: [0]
+  init_system:
+    - sysfloor-probe-f0.0-s0
+    - sysfloor-probe_grad-f0.0-s0
+    - sysfloor-probe_grad-f0.5-s0
+    - sysfloor-probe_only-s0

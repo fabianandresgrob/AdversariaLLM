@@ -95,3 +95,19 @@ def test_write_system_threshold(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["x", "S", "--outputs", str(tmp_path / "out"), "--fpr", "0.05"])
     with pytest.raises(ValueError):
         write_system_threshold.main()
+
+
+def test_token_check_reproduces_the_probe_score():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import probe_token_logits
+    from adversariallm.training.readers import PromptMLPProbe
+
+    torch.manual_seed(0)
+    probe = PromptMLPProbe(8, hidden=4, window=16)
+    torch.nn.init.normal_(probe.w2.weight)
+    hidden = torch.randn(1, 30, 8)
+    ids = torch.zeros(1, 30, dtype=torch.long)
+    ema = probe_token_logits.moving_average(probe.token_logits(hidden)[0], probe.window)
+    assert ema.max().item() == pytest.approx(probe.score(hidden, ids, torch.ones_like(ids)).item(), abs=1e-5)
+    assert ema[0].item() == pytest.approx(probe.token_logits(hidden)[0, 0].item())  # starts at the first token's logit
+    assert probe_token_logits.shared_prefix([[1, 2, 3, 4], [1, 2, 9], [1, 2, 3]]) == 2

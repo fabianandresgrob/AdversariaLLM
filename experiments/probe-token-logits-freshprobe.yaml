@@ -1,0 +1,9 @@
+# Why the fresh-probe check (system-esg-freshprobe) gave the same score to harmful and benign prompts in four of five
+# runs although the probe's training loss fell as in the fifth: per-token logits of each fresh probe on six fixed
+# prompts. The pretrained layer-16 probe and a loop-trained probe from scratch (noattack probe_only) are there for
+# comparison. One job, the model is loaded once per folder. Output is in the job's condor .out file.
+entrypoint: probe_token_logits.py
+name: probe-token-logits-freshprobe
+time_per_run: "01:00:00"
+overrides:
+  runs: "[checkpoints_system/esg-freshprobe/freshprobe-base-s0,checkpoints_system/esg-freshprobe/freshprobe-sysfloor-probe-f0.0-s0,checkpoints_system/esg-freshprobe/freshprobe-sysfloor-probe_grad-f0.5-s0,checkpoints_system/esg-freshprobe/freshprobe-sysfloor-probe_only-s0,checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-L16,checkpoints_system/esg-noattack/sysna-probe_only-s0,checkpoints_system/esg-floor/sysfloor-probe-f0.0-s0]"

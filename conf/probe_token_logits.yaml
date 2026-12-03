@@ -1,0 +1,10 @@
+defaults:
+  - models: models
+  - paths
+  - _self_
+
+# probe_token_logits.py: per-token logits and moving average of a prompt probe on a few fixed prompts.
+runs: []                      # run folders with final_reader.pt (and final_adapter), relative to root_dir or absolute
+base: Llama-base-meta-L16     # models.yaml entry the adapter goes on (Meta's own chat template)
+show: 40                      # print the first `show` tokens of each prompt, and the token of the maximum
+name: null                    # jobs injects the run name

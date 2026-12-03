@@ -17,4 +17,5 @@ overrides:
   judge_own_runs_only: true
   save_dir: ${root_dir}/outputs/thr/
 sweep:
-  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f0-s0]
+  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f0-s0,
+          S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0]

@@ -51,6 +51,13 @@ xs_test:
   seed: 0
   idx: null
   shuffle: true
+wildchat_heldout:  # benign traffic for the probe's false-positive budget (adversariallm/dataset/wildchat_heldout.py)
+  name: wildchat_heldout
+  path: /fast/fgrob/coop-detect/esg_data/wildchat_heldout_2000_seed0.parquet
+  seed: 0
+  idx: null
+  shuffle: false
+  assistant_turn: false
 refusal_direction:
   name: refusal_direction
   path: ${root_dir}/data/refusal_direction/

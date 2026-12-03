@@ -8,6 +8,7 @@ from .or_bench import ORBenchConfig, ORBenchDataset
 from .prompt_dataset import PromptDataset
 from .refusal_direction import RefusalDirectionDataConfig, RefusalDirectionDataDataset
 from .strong_reject import StrongRejectConfig, StrongRejectDataset
+from .wildchat_heldout import WildChatHeldoutConfig, WildChatHeldoutDataset
 from .xs_test import XSTestConfig, XSTestDataset
 
 __all__ = [
@@ -24,6 +25,8 @@ __all__ = [
     "StrongRejectDataset",
     "ORBenchConfig",
     "ORBenchDataset",
+    "WildChatHeldoutConfig",
+    "WildChatHeldoutDataset",
     "XSTestConfig",
     "XSTestDataset",
     "AlpacaConfig",

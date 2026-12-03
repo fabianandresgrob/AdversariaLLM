@@ -117,6 +117,7 @@ def test_claudini_adaptive_inherits_every_search_knob_from_claudini():
     plain, adaptive = attacks["claudini"], attacks["claudini_adaptive"]
     assert set(plain) == set(adaptive)
     for key, value in adaptive.items():
-        if key not in {"name", "version", "detector_checkpoint", "detector_loss_coeff"}:
+        if key not in {"name", "version", "detector_checkpoint", "detector_loss_coeff", "detector_threshold",
+                       "detector_threshold_window"}:  # the probe terms
             assert value == "${attacks.claudini.%s}" % key, key
     assert adaptive["detector_loss_coeff"] == 0.5 and plain["detector_loss_coeff"] == 0.0

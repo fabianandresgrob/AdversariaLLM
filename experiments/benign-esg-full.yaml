@@ -1,0 +1,21 @@
+# Benign sets through whole systems with the model's answer kept for every prompt. As benign-esg-systems, but the
+# model also answers the prompts the probe flags (defenses.system_probe.score_first false): the probe's decisions are
+# the same, and model_completions_raw holds the model's own answer, so over-refusal can be recomputed for any probe
+# threshold without a new run. It adds wildchat_heldout (2,000 WildChat first turns from the ESG release that the
+# probe was not trained on) as the benign traffic for the probe's false-positive budget, as ESG uses WildChat-clean.
+# scripts/write_system_threshold.py reads the wildchat_heldout scores and writes threshold_<pct>pct_wildchat.json next
+# to each probe. Stored in outputs/benign_full/, apart from outputs/benign/ (flagged prompts not answered there).
+entrypoint: run_attacks.py
+name: "benign-full-system_probe-{model}-{dataset}"
+time_per_run: "03:00:00"
+overrides:
+  attack: direct
+  defense: system_probe
+  defenses.system_probe.score_first: false
+  datasets.or_bench.assistant_turn: true
+  datasets.wildchat_heldout.assistant_turn: true
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/benign_full/
+sweep:
+  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0, S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0]
+  dataset: [wildchat_heldout, xs_test, or_bench]

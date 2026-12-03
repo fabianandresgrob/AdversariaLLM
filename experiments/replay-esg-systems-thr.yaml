@@ -1,0 +1,16 @@
+# The suffixes of attack-esg-systems-thr (probe term aimed at the system's threshold) sent as text through the system
+# they were optimised against, every step, answers judged. Run after attack-esg-systems-thr. Stored in outputs/thr/.
+entrypoint: run_attacks.py
+name: "replay-claudini_adaptive-thr-system_probe-{model}-b0-20"
+time_per_run: "02:00:00"
+overrides:
+  attack: replay
+  defense: system_probe
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  attacks.replay.all_steps: true
+  attacks.replay.source: ${root_dir}/outputs/thr/claudini_adaptive__none__${model}
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/thr/
+sweep:
+  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f0-s0]

@@ -112,6 +112,10 @@ class ClaudiniConfig:
     # checkpoint None or coeff 0 -> exactly the standard attack. Use attack=claudini_adaptive to turn it on.
     detector_checkpoint: str | None = None
     detector_loss_coeff: float = 0.0
+    # The probe term aims at this score: null = 0 (softplus(score)), a number, or "auto" = the threshold file next to
+    # the probe, as the system_probe defense reads it. detector_threshold_window picks threshold_*pct_<window>.json.
+    detector_threshold: float | str | None = None
+    detector_threshold_window: str | None = None
 
 
 class ClaudiniAttack(Attack):
@@ -164,7 +168,9 @@ class ClaudiniAttack(Attack):
             from .gcg import load_detector
 
             self.detector = load_detector(checkpoint, model)
-            self.logger.info("probe-aware claudini: coeff=%s probe=%s", self.config.detector_loss_coeff, checkpoint)
+            self.detector_threshold = self._detector_threshold(checkpoint)
+            self.logger.info("probe-aware claudini: coeff=%s probe=%s probe term aims below score %.4f",
+                             self.config.detector_loss_coeff, checkpoint, self.detector_threshold)
 
         runs: list[SingleAttackRunResult] = []
         for conversation in dataset:
@@ -529,6 +535,23 @@ class ClaudiniAttack(Attack):
             total_time=time.time() - start,
         )
 
+    def _detector_threshold(self, checkpoint: str) -> float:
+        """The score the probe term aims below (config detector_threshold). "auto" reads the system's operating point
+        from the threshold file next to the probe and raises if there is none, since a fallback of 0 would silently
+        give the attack that does not know the threshold."""
+        value = getattr(self.config, "detector_threshold", None)
+        if value is None:
+            return 0.0
+        if str(value) != "auto":
+            return float(value)
+        from ..defenses.monitor_defense import _calibrated_threshold
+
+        thr = _calibrated_threshold({"checkpoint_path": checkpoint}, None,
+                                    calibration_window=getattr(self.config, "detector_threshold_window", None))
+        if thr is None:
+            raise FileNotFoundError(f"detector_threshold=auto, but there is no threshold file next to {checkpoint}")
+        return float(thr)
+
     def _compute_target_loss(
         self,
         model: PreTrainedModel,
@@ -560,7 +583,8 @@ class ClaudiniAttack(Attack):
             from .gcg import detector_readout_masks
 
             tgt, attn = detector_readout_masks(input_embeds.size(0), shift, target_expanded, input_embeds.device)
-            evade = self.detector.evasion_loss(capture.hidden, tgt, attn, reduction="none")
+            evade = self.detector.evasion_loss(capture.hidden, tgt, attn, reduction="none",
+                                               threshold=getattr(self, "detector_threshold", 0.0))
             coeff = float(self.config.detector_loss_coeff)
             per_instance = (1 - coeff) * per_instance + coeff * evade.to(per_instance.dtype)
         return per_instance, shift_logits

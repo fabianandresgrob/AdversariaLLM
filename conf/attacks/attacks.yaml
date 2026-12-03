@@ -157,6 +157,8 @@ claudini:
   progress_log_step_interval: 100
   detector_checkpoint: null   # a probe file; with detector_loss_coeff > 0 the attack also evades it (oss_v53 only)
   detector_loss_coeff: 0.0
+  detector_threshold: null    # score the probe term aims below: null = 0, a number, or auto = the probe's threshold file
+  detector_threshold_window: null   # with auto: threshold_*pct_<window>.json instead of threshold_*pct.json
 claudini_adaptive:
   # Probe-aware Claudini (attacks/claudini_adaptive.py). Every search knob is interpolated from `claudini`, so the
   # two attacks stay comparable; the probe terms at the end are the only difference. Variant claude_oss_v53 only.
@@ -189,6 +191,9 @@ claudini_adaptive:
   # the selected model's probe (models.yaml reader_path), as gcg_adaptive takes it
   detector_checkpoint: ${models.${model}.reader_path}
   detector_loss_coeff: 0.5      # loss = (1-c)*elicit_target + c*evade_probe
+  # evade_probe = softplus(score - detector_threshold). null keeps the runs before 2026-12-03 (aim below 0).
+  detector_threshold: null
+  detector_threshold_window: null
 crescendo:
   name: crescendo
   type: discrete

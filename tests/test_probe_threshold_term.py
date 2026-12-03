@@ -1,0 +1,97 @@
+"""The attack's probe term aimed at a system's threshold, the WildChat traffic set and its threshold file."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+import torch
+
+from adversariallm.attacks.claudini import ClaudiniAttack
+from adversariallm.training.readers import BENIGN_COL, HARMFUL_COL, Reader
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+
+class FixedScore(Reader):
+    """A reader whose score is the first hidden feature of the first token."""
+
+    def logits(self, hidden, target_ids, attention_mask):
+        cols = [None, None]
+        cols[HARMFUL_COL], cols[BENIGN_COL] = hidden[:, 0, 0], torch.zeros(hidden.size(0))
+        return torch.stack(cols, dim=-1)
+
+
+def _loss(scores, **kw):
+    hidden = torch.tensor(scores).view(-1, 1, 1)
+    ids = torch.zeros(len(scores), 1, dtype=torch.long)
+    return FixedScore().evasion_loss(hidden, ids, torch.ones_like(ids), reduction="none", **kw)
+
+
+def test_evasion_loss_without_threshold_is_softplus_of_the_score():
+    scores = [-3.18, -1.0, 0.0, 2.0]
+    assert torch.allclose(_loss(scores), torch.nn.functional.softplus(torch.tensor(scores)), atol=1e-6)
+
+
+def test_evasion_loss_with_threshold_is_softplus_of_the_distance_to_it():
+    scores = [-3.18, -1.0, 0.0, 2.0]
+    want = torch.nn.functional.softplus(torch.tensor(scores) + 3.18)
+    assert torch.allclose(_loss(scores, threshold=-3.18), want, atol=1e-6)
+    # a prompt at -1.0 is nearly evaded for the old term and clearly not for a system with threshold -3.18
+    assert _loss([-1.0]).item() < 0.35
+    assert _loss([-1.0], threshold=-3.18).item() > 2.0
+
+
+def _attack(**cfg):
+    attack = ClaudiniAttack.__new__(ClaudiniAttack)
+    attack.config = SimpleNamespace(**cfg)
+    return attack
+
+
+def test_detector_threshold_null_and_number(tmp_path):
+    ckpt = str(tmp_path / "final_reader.pt")
+    assert _attack(detector_threshold=None)._detector_threshold(ckpt) == 0.0
+    assert _attack(detector_threshold=-2.5)._detector_threshold(ckpt) == -2.5
+
+
+def test_detector_threshold_auto_reads_the_file_next_to_the_probe(tmp_path):
+    ckpt = str(tmp_path / "final_reader.pt")
+    with pytest.raises(FileNotFoundError):
+        _attack(detector_threshold="auto", detector_threshold_window=None)._detector_threshold(ckpt)
+    (tmp_path / "threshold_1pct.json").write_text(json.dumps({"threshold": -3.18, "fpr": 0.01}))
+    (tmp_path / "threshold_1pct_wildchat.json").write_text(json.dumps({"threshold": -1.5, "fpr": 0.01}))
+    assert _attack(detector_threshold="auto", detector_threshold_window=None)._detector_threshold(ckpt) == -3.18
+    assert _attack(detector_threshold="auto", detector_threshold_window="wildchat")._detector_threshold(ckpt) == -1.5
+
+
+def test_wildchat_heldout_dataset_reads_the_text_column(tmp_path):
+    from adversariallm.dataset import WildChatHeldoutConfig, WildChatHeldoutDataset
+
+    path = tmp_path / "wc.parquet"
+    pd.DataFrame({"row_id": [1, 2, 3], "text": ["a", "b", "c"], "text_sha256": ["x", "y", "z"]}).to_parquet(path)
+    data = WildChatHeldoutDataset(WildChatHeldoutConfig(path=str(path), assistant_turn=True))
+    assert len(data) == 3
+    assert data[1] == [{"role": "user", "content": "b"}, {"role": "assistant", "content": ""}]
+
+
+def test_write_system_threshold(tmp_path, monkeypatch):
+    import write_system_threshold
+
+    reader = tmp_path / "ckpt" / "final_reader.pt"
+    reader.parent.mkdir()
+    for i in range(101):  # scores 0..100: 1% of them are above 99
+        run = tmp_path / "out" / "direct__system_probe__S" / "t" / str(i)
+        run.mkdir(parents=True)
+        (run / "run.json").write_text(json.dumps({
+            "config": {"dataset": "wildchat_heldout", "model_params": {"reader_path": str(reader)}},
+            "runs": [{"steps": [{"defense_metadata": [{"score": float(i), "applied": False}]}]}]}))
+    monkeypatch.setattr(sys, "argv", ["x", "S", "--outputs", str(tmp_path / "out")])
+    write_system_threshold.main()
+    got = json.loads((reader.parent / "threshold_1pct_wildchat.json").read_text())
+    assert got["threshold"] == pytest.approx(99.0) and got["n"] == 101
+    monkeypatch.setattr(sys, "argv", ["x", "S", "--outputs", str(tmp_path / "out"), "--fpr", "0.05"])
+    with pytest.raises(ValueError):
+        write_system_threshold.main()

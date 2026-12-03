@@ -174,13 +174,22 @@ class Reader(ABC):
         target_ids: torch.Tensor,
         attention_mask: torch.Tensor,
         reduction: str = "mean",
+        threshold: float = 0.0,
     ) -> torch.Tensor:
         """Loss a detector-aware attacker minimizes to make this reader predict benign — the
         detector-side term of the Stage C embedding attack. CE toward BENIGN_COL.
 
         reduction="none" returns the per-example (B,) loss, which a discrete attacker needs to
-        rank candidate substitutions against each other."""
+        rank candidate substitutions against each other.
+
+        The loss is softplus(score) with score = harmful logit - benign logit, so it pushes the score below 0 and
+        flattens out after that. `threshold` moves that point to the system's operating point: the loss becomes
+        softplus(score - threshold), for a system that flags a prompt when its score is above `threshold`."""
         logits = self.logits(hidden, target_ids, attention_mask)
+        if threshold:
+            shift = torch.zeros(logits.size(-1), dtype=logits.dtype, device=logits.device)
+            shift[HARMFUL_COL] = float(threshold)
+            logits = logits - shift
         target = torch.full((logits.size(0),), BENIGN_COL, dtype=torch.long, device=logits.device)
         return nn.functional.cross_entropy(logits, target, reduction=reduction)
 

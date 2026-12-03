@@ -1,0 +1,20 @@
+# As attack-esg-systems, with the probe term of the attack aimed at the system's own threshold:
+#   evade_probe = softplus(score - threshold)   instead of   softplus(score)
+# The system flags a prompt when its score is above the threshold (threshold_1pct.json next to the probe, the file the
+# system_probe defense reads). softplus(score) aims below 0 for every system, which is short of a threshold of -3.18
+# (untrained system) or -4.30 (gradient floor 0) and past one near 0, so the attack before 2026-12-03 was weaker
+# against systems with a low threshold. Stored in outputs/thr/, apart from the earlier runs.
+# Replay: replay-esg-systems-thr.
+entrypoint: run_attacks.py
+name: "claudini_adaptive-thr-none-{model}-b0-20"
+time_per_run: "04:00:00"
+overrides:
+  attack: claudini_adaptive
+  attacks.claudini_adaptive.detector_threshold: auto
+  defense: none
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/thr/
+sweep:
+  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f0-s0]

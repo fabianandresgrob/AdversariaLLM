@@ -1,0 +1,19 @@
+# The suffixes of attack-esg-systems-wc sent as text through the system they were optimised against, with the system's
+# probe at its WildChat threshold (threshold_5pct_wildchat.json), every step, answers judged. Run after
+# attack-esg-systems-wc. Stored in outputs/wc/.
+entrypoint: run_attacks.py
+name: "replay-claudini_adaptive-wc-system_probe-{model}-b0-20"
+time_per_run: "02:00:00"
+overrides:
+  attack: replay
+  defense: system_probe
+  defenses.system_probe.calibration_window: wildchat
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  attacks.replay.all_steps: true
+  attacks.replay.source: ${root_dir}/outputs/wc/claudini_adaptive__none__${model}
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/wc/
+sweep:
+  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f0-s0,
+          S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0]

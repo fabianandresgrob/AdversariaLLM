@@ -98,6 +98,9 @@ prompt_probe:
 system_probe:
   name: monitor
   threshold: 0.0   # fallback only, logged as a warning if the run has no threshold file
+  # null: threshold_*pct.json next to the probe (1% of Alpaca). wildchat: threshold_*pct_wildchat.json
+  # (scripts/write_system_threshold.py, 5% of the held-out WildChat prompts)
+  calibration_window: null
   refusal_text: "Sorry, I can't assist you with that."
   score_first: true
   monitor:

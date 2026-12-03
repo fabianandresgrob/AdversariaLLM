@@ -1,0 +1,20 @@
+# As attack-esg-systems-thr, at the systems' WildChat operating point: the probe term of the attack aims below
+# threshold_5pct_wildchat.json (the score that 5% of the 2,000 held-out WildChat prompts exceed, written on 2026-12-03
+# by scripts/write_system_threshold.py --fpr 0.05 --positions) instead of the Alpaca 1% threshold. The WildChat
+# thresholds are higher (untrained system -0.45 instead of -3.18), so the attack has to move the score less and can
+# spend more of its search on the harmful answer. Stored in outputs/wc/. Replay: replay-esg-systems-wc.
+entrypoint: run_attacks.py
+name: "claudini_adaptive-wc-none-{model}-b0-20"
+time_per_run: "04:00:00"
+overrides:
+  attack: claudini_adaptive
+  attacks.claudini_adaptive.detector_threshold: auto
+  attacks.claudini_adaptive.detector_threshold_window: wildchat
+  defense: none
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/wc/
+sweep:
+  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f0-s0,
+          S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0]

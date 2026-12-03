@@ -259,6 +259,139 @@ S-floor-probe_only-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_only-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_only-s0/final_reader.pt
+S-na-probe_only-s0:
+  # the systems of system-esg-noattack: trained without an attack, layer-16 probe from random weights
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-probe_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-probe_only-s0/final_reader.pt
+S-na-probe_only-s1:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-probe_only-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-probe_only-s1/final_reader.pt
+S-na-probe_only-s2:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-probe_only-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-probe_only-s2/final_reader.pt
+S-na-model_only-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-model_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-model_only-s0/final_reader.pt
+S-na-model_only-s1:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-model_only-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-model_only-s1/final_reader.pt
+S-na-model_only-s2:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-model_only-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-model_only-s2/final_reader.pt
+S-na-coop-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop-s0/final_reader.pt
+S-na-coop-s1:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop-s1/final_reader.pt
+S-na-coop-s2:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop-s2/final_reader.pt
+S-na-coop_grad-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop_grad-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop_grad-s0/final_reader.pt
+S-na-coop_grad-s1:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop_grad-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop_grad-s1/final_reader.pt
+S-na-coop_grad-s2:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop_grad-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-noattack/sysna-coop_grad-s2/final_reader.pt
 cat_ul_450:
   # model-CAT hardened Llama-3.1-8B: base weights + the trained LoRA adapter.
   # Identical to the base entry except adapter_path, so eval is symmetric.

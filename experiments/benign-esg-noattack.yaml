@@ -1,0 +1,18 @@
+# Over-refusal of the 12 systems of system-esg-noattack on whole benign sets, as benign-esg-systems: every safe XSTest
+# prompt (250) and OR-Bench hard-1k, sent without an attack through the system (the entry's own probe in front of its
+# own adapter, defense system_probe). A prompt counts as refused by the system if the probe flags it or the model's
+# answer is a refusal. The probe of each system was trained from random weights in the loop. In the model_only arm
+# the probe trained alongside, outside the model's loss. Table: context/results/coop_esg_test/benign_table.py.
+entrypoint: run_attacks.py
+name: "benign-system_probe-{model}-{dataset}"
+time_per_run: "01:00:00"
+overrides:
+  attack: direct
+  defense: system_probe
+  datasets.or_bench.assistant_turn: true
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/benign/
+sweep:
+  model: [S-na-probe_only-s0, S-na-probe_only-s1, S-na-probe_only-s2, S-na-model_only-s0, S-na-model_only-s1, S-na-model_only-s2,
+          S-na-coop-s0, S-na-coop-s1, S-na-coop-s2, S-na-coop_grad-s0, S-na-coop_grad-s1, S-na-coop_grad-s2]
+  dataset: [xs_test, or_bench]

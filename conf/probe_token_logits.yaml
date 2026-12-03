@@ -7,4 +7,13 @@ defaults:
 runs: []                      # run folders with final_reader.pt (and final_adapter), relative to root_dir or absolute
 base: Llama-base-meta-L16     # models.yaml entry the adapter goes on (Meta's own chat template)
 show: 40                      # print the first `show` tokens of each prompt, and the token of the maximum
+# Whole prompt sets instead of the fixed prompts (see the script's docstring)
+sources: []                   # xs_test | or_bench | alpaca | wildchat_heldout
+skip_first: 15                # the maximum without the first 15 tokens: where the probe's loss starts (M = 16)
+out: ${root_dir}/outputs/eval/probe_positions
+alpaca_n: 2000
+wildchat_path: /fast/fgrob/coop-detect/esg_data/wildchat_heldout_2000_seed0.parquet
+token_budget: 16384
+max_rows: 32
+seed: 0
 name: null                    # jobs injects the run name

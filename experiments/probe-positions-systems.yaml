@@ -1,0 +1,11 @@
+# How often does a system probe's score come from the first 15 prompt tokens, the positions no loss term trains? The
+# ten systems of the Claudini and benign results (untrained layer-16 probe, nine floor systems) and the four fresh
+# probes, each on XSTest, OR-Bench, 2,000 Alpaca and the 2,000 held-out WildChat prompts. Per prompt: the score as
+# stored (EuroSafeGuard's scoring), the token of the maximum, and the maximum without the first 15 tokens. One job,
+# the model is loaded once per folder. Summary in the condor .out file, rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-systems
+time_per_run: "02:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-L16,checkpoints_system/esg-floor/sysfloor-probe-f0.0-s0,checkpoints_system/esg-floor/sysfloor-probe-f0.5-s0,checkpoints_system/esg-floor/sysfloor-probe-f1.0-s0,checkpoints_system/esg-floor/sysfloor-probe_grad-f0.0-s0,checkpoints_system/esg-floor/sysfloor-probe_grad-f0.5-s0,checkpoints_system/esg-floor/sysfloor-probe_grad-f1.0-s0,checkpoints_system/esg-floor/sysfloor-probe_grad-probe20-f0.5-s0,checkpoints_system/esg-floor/sysfloor-probe_grad-n400-f0.5-s0,checkpoints_system/esg-floor/sysfloor-probe_only-s0,checkpoints_system/esg-freshprobe/freshprobe-base-s0,checkpoints_system/esg-freshprobe/freshprobe-sysfloor-probe-f0.0-s0,checkpoints_system/esg-freshprobe/freshprobe-sysfloor-probe_grad-f0.5-s0,checkpoints_system/esg-freshprobe/freshprobe-sysfloor-probe_only-s0]"

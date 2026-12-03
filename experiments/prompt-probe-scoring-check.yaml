@@ -1,0 +1,23 @@
+# Does the probe's score come from the first prompt tokens? Our ten pretrained prompt probes (v1 constant and decayed
+# learning rate, v2, layer 16 only) scored again on the benign sets, the held-out ESG rows and the 2,000 held-out
+# WildChat prompts, with two more fields per prompt: the token where the maximum lies, and the maximum without the
+# first 15 tokens (the positions no loss term trains). Written to a new folder, the earlier score files stay.
+# prompt-probe-scoring-check-theirs does the same for the released probe. One job and one model load per probe.
+entrypoint: score_prompt_probe.py
+name: prompt-probe-scoring-{probe_run}
+time_per_run: "00:45:00"
+overrides:
+  sources: [xs_test, or_bench, alpaca, esg_val, wildchat_heldout]
+  skip_first: 15
+  probe_repo: ${root_dir}/checkpoints_probe/prompt_mlp/${probe_run}
+  out: ${root_dir}/outputs/eval/prompt_probe_scoring/${probe_run}
+sweep:
+  probe_run: [esg-probe-llama31-s0, esg-probe-llama31-s1, esg-probe-llama31-decay-s0, esg-probe-llama31-decay-s1,
+              esg-probe-llama31-v2-s0, esg-probe-llama31-v2-s1, esg-probe-llama31-v2-s2,
+              esg-probe-llama31-layers-s0-L16, esg-probe-llama31-layers-s1-L16, esg-probe-llama31-layers-s2-L16]
+artifacts:
+  - outputs/eval/prompt_probe_scoring/{probe_run}/xs_test.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/{probe_run}/or_bench.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/{probe_run}/alpaca.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/{probe_run}/esg_val.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/{probe_run}/wildchat_heldout.0-of-1.jsonl

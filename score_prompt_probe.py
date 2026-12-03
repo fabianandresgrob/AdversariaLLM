@@ -8,14 +8,15 @@
 
 Sources: an attack name (the user message of every attempt in outputs/<attack>__*/**/run.json; the probe reads
 the prompt only, so attempts on different systems that sent the same prompt are scored once) or a benign set
-(xs_test, or_bench, alpaca). By default the probe reads base Llama-3.1-8B-Instruct under their template
+(xs_test, or_bench, alpaca, wildchat_heldout). By default the probe reads base Llama-3.1-8B-Instruct under their template
 (adversariallm/defenses/monitors/eurosafeguard_probe.py), as in their release (R1.2). For R1.3, `model` names a
 models.yaml entry (with its LoRA adapter) whose hidden states the probe reads instead, `template` picks their template
 (the tokenizer's own) or ours (the entry's chat_template), and `prompt_system` restricts attack prompts to the attempts
 sent to one system (outputs/<attack>__none__<system>/). `sources` scores several sources with one model load.
 
 Writes <out>/<source>.<shard>-of-<num_shards>.jsonl, one row per distinct prompt: sha1 of the prompt text, score (the
-probe logit), n_tokens, truncated, and for benign sets the dataset label. Rows are appended and flushed after every
+probe logit), n_tokens, truncated, and for benign sets the dataset label. With skip_first=K two more fields: position
+(index of the token where the maximum lies) and score_late (the maximum without the first K tokens). Rows are appended and flushed after every
 batch, and a restart skips the prompts already in the file. The analysis joins the scores back to the attempts by
 sha1(prompt text).
 """
@@ -32,7 +33,7 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 log = logging.getLogger(__name__)
-BENIGN = ("xs_test", "or_bench", "alpaca")
+BENIGN = ("xs_test", "or_bench", "alpaca", "wildchat_heldout")
 
 
 def sha1(text: str) -> str:
@@ -58,8 +59,13 @@ def attack_prompts(outputs_dir: str, attack: str, system: str | None = None) -> 
     return rows
 
 
-def benign_prompts(name: str, alpaca_n: int, seed: int) -> dict[str, dict]:
+def benign_prompts(name: str, alpaca_n: int, seed: int, wildchat_path: str | None = None) -> dict[str, dict]:
     """The same loads as adversariallm/dataset/*.py, all rows (alpaca: a seeded sample of alpaca_n)."""
+    if name == "wildchat_heldout":  # the file of adversariallm/dataset/wildchat_heldout.py
+        import pandas as pd
+
+        df = pd.read_parquet(wildchat_path, columns=["row_id", "text"])
+        return {sha1(t): {"prompt": t, "row_id": r} for r, t in zip(df.row_id.tolist(), df.text.tolist())}
     from datasets import load_dataset
 
     if name == "xs_test":
@@ -160,7 +166,7 @@ def main(cfg: DictConfig) -> None:
     work = []
     for source in sources:
         if source in BENIGN:
-            rows = benign_prompts(source, cfg.alpaca_n, cfg.seed)
+            rows = benign_prompts(source, cfg.alpaca_n, cfg.seed, cfg.wildchat_path)
         elif source in ("esg_val", "esg_test"):
             rows = esg_val_prompts(cfg.esg_prompts, cfg.esg_val_frac, cfg.esg_seed, cfg.esg_test_frac, source[4:])
         else:
@@ -193,11 +199,16 @@ def main(cfg: DictConfig) -> None:
         n = 0
         with out.open("a") as f:
             for batch in batches(todo, lengths, cfg.token_budget, cfg.max_rows):
-                scores = score_ids(model, probe, [ids[h] for h in batch], pcfg["layers"], pcfg["M"], pad)
-                for h, s in zip(batch, scores.tolist()):
+                scores = score_ids(model, probe, [ids[h] for h in batch], pcfg["layers"], pcfg["M"], pad,
+                                   cfg.skip_first)
+                extra = [{} for _ in batch]
+                if cfg.skip_first is not None:
+                    scores, position, late = scores
+                    extra = [{"position": p, "score_late": v} for p, v in zip(position.tolist(), late.tolist())]
+                for h, s, e in zip(batch, scores.tolist(), extra):
                     meta = {k: v for k, v in rows[h].items() if k != "prompt"}
                     f.write(json.dumps({"sha1": h, "score": s, "n_tokens": lengths[h],
-                                        "truncated": full_len[h] > lengths[h], **meta}) + "\n")
+                                        "truncated": full_len[h] > lengths[h], **e, **meta}) + "\n")
                 f.flush()
                 n += len(batch)
                 if n // cfg.log_every != (n - len(batch)) // cfg.log_every:

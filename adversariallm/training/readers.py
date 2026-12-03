@@ -360,6 +360,10 @@ class PromptMLPProbe(Reader, nn.Module):
         nn.Module.__init__(self)
         self.window = int(window)  # M
         self.tau = float(tau)
+        # Tokens at the start of the prompt whose moving average does not enter the maximum. 0 is EuroSafeGuard's
+        # scoring. window - 1 starts the maximum where the loss starts (16 tokens seen); no loss term trains the
+        # probe on the earlier positions. Not stored in the checkpoint: set by whoever scores.
+        self.skip_first = 0
         self.W1 = nn.Linear(input_dim, hidden)
         self.w2 = nn.Linear(hidden, 1)
         self.register_buffer("scale", torch.ones(input_dim))
@@ -380,19 +384,34 @@ class PromptMLPProbe(Reader, nn.Module):
         w = (self.W1.weight * self.scale).to(hidden.dtype)
         return self.w2(nn.functional.gelu((hidden @ w.T).float() + self.W1.bias)).squeeze(-1)
 
-    def score(self, hidden: torch.Tensor, target_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-        """(B,) max over prompt tokens of the moving average of the token logits."""
+    def score_detail(self, hidden: torch.Tensor, target_ids: torch.Tensor, attention_mask: torch.Tensor,
+                     skip_first: int | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+        """(B,) max over prompt tokens of the moving average of the token logits, and (B,) the index of the prompt
+        token where the maximum lies. The average runs from the first prompt token in every case. With skip_first
+        the first skip_first tokens do not enter the maximum; a prompt with no more tokens than that gets the average
+        at its last token."""
+        skip = self.skip_first if skip_first is None else int(skip_first)
         z, mask = self.token_logits(hidden), self.prompt_mask(target_ids, attention_mask)
         a = 2.0 / (self.window + 1)
         state = torch.zeros_like(z[:, 0])
         started = torch.zeros_like(mask[:, 0])
         best = torch.full_like(z[:, 0], -1e9)
+        seen = torch.zeros_like(mask[:, 0], dtype=torch.long)
+        where = torch.zeros_like(seen)
         for t in range(z.size(1)):
             m = mask[:, t]
             state = torch.where(m, torch.where(started, (1 - a) * state + a * z[:, t], z[:, t]), state)
             started = started | m
-            best = torch.where(m, torch.maximum(best, state), best)
-        return best
+            new = m & (seen >= skip) & (state > best)
+            best = torch.where(new, state, best)
+            where = torch.where(new, seen, where)
+            seen = seen + m.long()
+        short = best <= -1e8  # no token past skip_first
+        return torch.where(short, state, best), torch.where(short, (seen - 1).clamp(min=0), where)
+
+    def score(self, hidden: torch.Tensor, target_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        """(B,) max over prompt tokens of the moving average of the token logits (see score_detail)."""
+        return self.score_detail(hidden, target_ids, attention_mask)[0]
 
     def logits(self, hidden: torch.Tensor, target_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
         s = self.score(hidden, target_ids, attention_mask)

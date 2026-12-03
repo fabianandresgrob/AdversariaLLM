@@ -21,14 +21,17 @@ class PromptProbeMonitor(Monitor):
 
     NAME = "prompt_probe"
 
-    def __init__(self, *, checkpoint_path, max_len=2048, batch_size=8):
+    def __init__(self, *, checkpoint_path, max_len=2048, batch_size=8, skip_first=None):
         self.checkpoint_path, self.max_len, self.batch_size = checkpoint_path, int(max_len), int(batch_size)
+        # None: EuroSafeGuard's scoring. An int: the first skip_first prompt tokens do not enter the maximum
+        # (PromptMLPProbe.skip_first). A threshold file written under one setting does not fit the other.
+        self.skip_first = None if skip_first is None else int(skip_first)
         self._probe, self._layer = None, None
 
     @classmethod
     def from_config(cls, cfg: dict[str, Any]) -> PromptProbeMonitor:
         return cls(checkpoint_path=cfg["checkpoint_path"], max_len=cfg.get("max_len", 2048),
-                   batch_size=cfg.get("batch_size", 8))
+                   batch_size=cfg.get("batch_size", 8), skip_first=cfg.get("skip_first"))
 
     def reads_response(self, target_model) -> bool:
         return False
@@ -42,6 +45,8 @@ class PromptProbeMonitor(Monitor):
             raise ValueError(f"{self.checkpoint_path} is not a prompt_mlp probe (reader type {trained.get('type')!r})")
         self._layer = parse_layer(trained.get("layer", "all"), target_model.config.num_hidden_layers)
         self._probe = load_reader(self.checkpoint_path).to(next(target_model.parameters()).device)
+        if self.skip_first is not None:
+            self._probe.skip_first = self.skip_first
 
     def prompt_ids(self, tokenizer, prompt: str) -> list[int]:
         text = tokenizer.apply_chat_template([{"role": "user", "content": str(prompt)}], tokenize=False,

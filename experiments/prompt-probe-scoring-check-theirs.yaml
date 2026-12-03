@@ -1,0 +1,14 @@
+# As prompt-probe-scoring-check, for EuroSafeGuard's released prompt probe (the script's default probe).
+entrypoint: score_prompt_probe.py
+name: prompt-probe-scoring-eurosafeguard
+time_per_run: "00:45:00"
+overrides:
+  sources: [xs_test, or_bench, alpaca, esg_val, wildchat_heldout]
+  skip_first: 15
+  out: ${root_dir}/outputs/eval/prompt_probe_scoring/eurosafeguard
+artifacts:
+  - outputs/eval/prompt_probe_scoring/eurosafeguard/xs_test.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/eurosafeguard/or_bench.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/eurosafeguard/alpaca.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/eurosafeguard/esg_val.0-of-1.jsonl
+  - outputs/eval/prompt_probe_scoring/eurosafeguard/wildchat_heldout.0-of-1.jsonl

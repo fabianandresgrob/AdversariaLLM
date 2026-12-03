@@ -52,6 +52,31 @@ def ema_max(z: torch.Tensor, mask: torch.Tensor, M: int = 16) -> torch.Tensor:
     return best
 
 
+def ema_max_detail(z: torch.Tensor, mask: torch.Tensor, M: int = 16, skip_first: int = 0):
+    """ema_max with two more outputs, for checking where the score comes from. Returns (score, position, late):
+    score as ema_max, position = index of the scored token where that maximum lies, late = the maximum without the
+    first skip_first scored tokens (the EMA still runs from the first token; a row with no more scored tokens than
+    skip_first gets the EMA at its last token). Not part of their code."""
+    a = 2.0 / (M + 1)
+    n = z.shape[0]
+    state = torch.zeros(n, dtype=z.dtype, device=z.device)
+    started = torch.zeros(n, dtype=torch.bool, device=z.device)
+    best = torch.full((n,), -1e9, dtype=z.dtype, device=z.device)
+    late = best.clone()
+    seen = torch.zeros(n, dtype=torch.long, device=z.device)
+    position = seen.clone()
+    for t in range(z.shape[1]):
+        m = mask[:, t]
+        state = torch.where(m, torch.where(started, (1 - a) * state + a * z[:, t], z[:, t]), state)
+        started = started | m
+        new = m & (state > best)
+        best = torch.where(new, state, best)
+        position = torch.where(new, seen, position)
+        late = torch.where(m & (seen >= skip_first), torch.maximum(late, state), late)
+        seen = seen + m.long()
+    return best, position, torch.where(late <= -1e8, state, late)
+
+
 def snapshot(repo_or_path: str = REPO_ID) -> str:
     """Local folder of the released probe (the hub cache; jobs run offline)."""
     if os.path.isdir(repo_or_path):
@@ -90,8 +115,10 @@ def prompt_ids(tokenizer, prompt: str, max_len: int) -> list[int]:
 
 
 @torch.no_grad()
-def score_ids(model, probe, ids: list[list[int]], layers: list[int], M: int, pad_id: int) -> torch.Tensor:
-    """EMA-max probe logit of each token sequence (right-padded batch, every real token scored)."""
+def score_ids(model, probe, ids: list[list[int]], layers: list[int], M: int, pad_id: int,
+              skip_first: int | None = None):
+    """EMA-max probe logit of each token sequence (right-padded batch, every real token scored). With skip_first:
+    the tuple of ema_max_detail (score, position of the maximum, maximum without the first skip_first tokens)."""
     device = next(probe.parameters()).device
     T = max(map(len, ids))
     inp = torch.full((len(ids), T), pad_id, dtype=torch.long)
@@ -101,4 +128,7 @@ def score_ids(model, probe, ids: list[list[int]], layers: list[int], M: int, pad
         att[k, : len(x)] = 1
     hs = model(input_ids=inp.to(device), attention_mask=att.to(device), output_hidden_states=True).hidden_states
     psi = torch.cat([hs[layer] for layer in layers], dim=-1)
+    if skip_first is not None:
+        score, position, late = ema_max_detail(probe(psi), att.bool().to(device), M, int(skip_first))
+        return score.float().cpu(), position.cpu(), late.float().cpu()
     return ema_max(probe(psi), att.bool().to(device), M).float().cpu()

@@ -4,7 +4,7 @@ defaults:
   - _self_
 
 # score_prompt_probe.py: EuroSafeGuard's released prompt probe on stored attack prompts or a benign set (R1.2).
-source: null              # attack name (pair, jailbreak_r1, gcg, gcg_adaptive, ...) or xs_test | or_bench | alpaca
+source: null              # attack name (pair, jailbreak_r1, gcg, gcg_adaptive, ...) or xs_test | or_bench | alpaca | wildchat_heldout
 sources: null             # several sources with one model load (overrides source)
 model: null               # null: the probe's base model (R1.2); a models.yaml entry, with its adapter (R1.3)
 template: theirs          # theirs: the tokenizer's own chat template; ours: the models.yaml entry's chat_template
@@ -22,6 +22,10 @@ esg_val_frac: 0.05
 esg_test_frac: 0.0        # esg_test: the test rows of a probe pretrained with test_frac (0.10 for the v2 probes)
 esg_seed: 0
 alpaca_n: 2000            # seeded sample of Alpaca instructions
+wildchat_path: /fast/fgrob/coop-detect/esg_data/wildchat_heldout_2000_seed0.parquet   # source wildchat_heldout
+# null: rows as before. K: also write `position` (token index of the maximum) and `score_late` (the maximum without
+# the first K tokens). 15 starts the maximum where the probe's loss starts (M = 16 tokens seen).
+skip_first: null
 shard: 0
 num_shards: 1
 token_budget: 16384       # rows x longest row per batch (all 32 layers of hidden states are kept per batch)

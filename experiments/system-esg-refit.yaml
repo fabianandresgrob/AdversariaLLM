@@ -1,0 +1,41 @@
+# Strong probe refit after every model step. One change against system-esg-floor: the probe update. 40 updates per
+# model step at 1e-4, each on 16 labelled ESG prompts, 4 attacked triple prompts (harmful) and 4 benign prompts under
+# the same attack (benign). system-esg-floor had 5 updates at 1e-5 on 8 labelled prompts and no attacked benign prompts.
+# The order in the loop is unchanged: attack, model step, then the probe updates.
+# Why: with the attack aimed at the WildChat 5% threshold the probes of system-esg-floor flag 0% to 5% of the attack
+# steps with a harmful answer, the untrained system 15% (context/results/harmful_steps_flagged/). In those runs the
+# probe saw 40 to 160 labelled prompts per model step against an attack that is re-optimised on it every step.
+# The probe update is the one of system-esg-probetest (base model, all-layer probe): there the 1% Alpaca threshold
+# stayed between 0.006 and 0.065, recall went from 3% to 97% on the attack against the frozen probe and to 56% on a
+# fresh attack against the trained probe, and 16% of attacked benign prompts were flagged. Here the probe is the
+# layer-16 probe, for which 1e-4 has not been run: watch detector/thr_1fpr at the first validations.
+# Arms to run first (--only): d held fixed at floor 0, and gradient through d at floor 0.5. Compare each with
+# sysfloor-<d>-f<floor>-s0. Read: share of harmful Claudini steps flagged at WildChat 5% above 15%, OR-Bench system
+# refusal below 63%.
+entrypoint: run_system_train.py
+name: sysrefit-{loss.d}-f{loss.floor}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 1.0e-4
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit
+  wandb.group: system-esg-refit
+sweep:
+  seed: [0]
+  loss.d: [probe, probe_grad]
+  loss.floor: [0.0, 0.5]
+artifacts:
+  - checkpoints_system/esg-refit/{name}/final_adapter
+  - checkpoints_system/esg-refit/{name}/final_reader.pt
+  - checkpoints_system/esg-refit/{name}/threshold_1pct.json

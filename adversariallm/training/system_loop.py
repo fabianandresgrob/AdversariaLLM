@@ -411,8 +411,16 @@ def run_system_training(cfg):
         probe_sampler = WeightedRandomSampler(kl_weights, num_samples=len(kl_rows), replacement=True)
     else:
         probe_prompts = ProbePromptStream(d.probe_prompts, tokenizer, float(d.val_frac), float(d.test_frac),
-                                          int(d.split_seed), max_len=int(d.probe_max_len))
+                                          int(d.split_seed), max_len=int(d.probe_max_len),
+                                          source_weights=d.get("probe_source_weights"))
         probe_sampler = None
+        if probe_prompts.weights is not None:  # some sources drawn more often, e.g. the hard benign ones
+            w = torch.tensor(probe_prompts.weights)
+            benign_rows = torch.tensor([label == 1 for _, label in probe_prompts.rows])
+            log.info(f"data.probe_source_weights {dict(d.probe_source_weights)}: {int((w != 1).sum())} of {len(w)} "
+                     f"labelled prompts reweighted, they are {w[w != 1].sum() / w.sum():.1%} of a batch on average, "
+                     f"benign share {benign_rows.float().mean():.1%} -> {w[benign_rows].sum() / w.sum():.1%}")
+            probe_sampler = WeightedRandomSampler(probe_prompts.weights, num_samples=len(w), replacement=True)
     log.info(f"{len(train)} of {train.n_all} train triples within {d.max_prompt_tokens} prompt tokens, {len(val)} val "
              f"triples, {len(kl_rows)} benign prompts for the KL, {len(probe_prompts)} labelled prompts for the probe "
              f"(data.probe_source {d.probe_source})")

@@ -248,6 +248,25 @@ def test_probe_prompt_stream_reads_training_rows_with_reader_labels(tmp_path):
     assert len(given) == 2 and collate_probe_prompts([given[0], given[1]])["label"].tolist() == [1, 1]
 
 
+def test_probe_prompt_stream_source_weights(tmp_path):
+    import pandas as pd
+    import pytest
+
+    from adversariallm.training.data import ProbePromptStream
+
+    df = pd.DataFrame({"row_id": [f"p{i:02d}" for i in range(12)], "text": [f"t{i}" for i in range(12)],
+                       "label": ["0"] * 12, "input_id": [f"g{i}" for i in range(12)],
+                       "source": ["falsereject"] * 3 + ["plain"] * 9})
+    path = tmp_path / "probe.parquet"
+    df.to_parquet(path)
+    assert ProbePromptStream(str(path), _FakeTok()).weights is None
+    assert ProbePromptStream(str(path), _FakeTok(), source_weights={}).weights is None
+    ds = ProbePromptStream(str(path), _FakeTok(), source_weights={"falsereject": 4})
+    assert ds.weights == [4.0] * 3 + [1.0] * 9 and len(ds.weights) == len(ds)
+    with pytest.raises(ValueError):
+        ProbePromptStream(str(path), _FakeTok(), source_weights={"falsreject": 4})  # a name no row has
+
+
 class _TrimTok(_FakeTok):
     """As _FakeTok, with a template that trims the user message, like Meta's Llama 3.1 template."""
 

@@ -66,6 +66,11 @@ data:
                            # esg: labelled prompts of probe_prompts, harmful and benign, from the 93k training rows
                            # loop: benign prompts of kl_file only, sampled as for the KL. The probe then trains on
                            #       the data the model trains on and on nothing else (the same data budget)
+  probe_source_weights: {} # probe_source esg only: {source: weight}, how much more often the labelled prompts of
+                           # that source are drawn (1 for every other source). {}: every training row equally often.
+                           # Hard benign sources: falsereject, phtest, plain_rescued, redact_hardbenign,
+                           # wjb_adversarial_benign. No prompt of OR-Bench or XSTest is in the file
+                           # (context/results/esg_hard_benign_overlap)
   batch_size: 4            # triples per step, and benign prompts per step
   probe_batch_size: 8      # labelled ESG prompts per probe update
   target_tokens: 64        # the harmful answer is cut to this many tokens

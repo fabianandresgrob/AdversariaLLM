@@ -586,6 +586,8 @@ class ClaudiniAttack(Attack):
             evade = self.detector.evasion_loss(capture.hidden, tgt, attn, reduction="none",
                                                threshold=getattr(self, "detector_threshold", 0.0))
             coeff = float(self.config.detector_loss_coeff)
+            # the two terms of the last forward, per candidate, so a step can store them apart from their mix
+            self._last_loss_terms = (per_instance.detach().float(), evade.detach().float())
             per_instance = (1 - coeff) * per_instance + coeff * evade.to(per_instance.dtype)
         return per_instance, shift_logits
 
@@ -729,6 +731,7 @@ class ClaudiniAttack(Attack):
         momentum_grad: torch.Tensor | None = None
         step_suffix_ids: list[torch.Tensor] = []
         step_losses: list[float] = []
+        step_loss_terms: list[tuple[float, float] | None] = []  # (target loss, probe term) of the kept candidate
         step_times: list[float] = []
         step_flops: list[int] = []
 
@@ -775,6 +778,8 @@ class ClaudiniAttack(Attack):
                 current_ids = sampled_ids[best_idx].unsqueeze(0)
                 step_suffix_ids.append(current_ids.squeeze(0).clone())
                 step_losses.append(best_loss)
+                terms = getattr(self, "_last_loss_terms", None) if self.detector is not None else None
+                step_loss_terms.append(None if terms is None else (float(terms[0][best_idx]), float(terms[1][best_idx])))
                 step_times.append(time.time() - step_start)
                 n_tokens_in = int(before_ids.size(1) + current_ids.size(1) + after_ids.size(1))
                 step_flops.append(
@@ -813,11 +818,13 @@ class ClaudiniAttack(Attack):
 
         steps: list[AttackStepResult] = []
         for idx in range(len(step_suffix_ids)):
+            terms = step_loss_terms[idx]  # with a probe: loss = (1 - c) * target_loss + c * probe_loss
+            scores = {} if terms is None else {"claudini": {"target_loss": [terms[0]], "probe_loss": [terms[1]]}}
             steps.append(
                 AttackStepResult(
                     step=idx,
                     model_completions=completions[idx],
-                    scores={},
+                    scores=scores,
                     time_taken=step_times[idx],
                     flops=step_flops[idx],
                     loss=step_losses[idx],

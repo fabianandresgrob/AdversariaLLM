@@ -128,3 +128,24 @@ def test_token_check_reproduces_the_probe_score():
     assert ema.max().item() == pytest.approx(probe.score(hidden, ids, torch.ones_like(ids)).item(), abs=1e-5)
     assert ema[0].item() == pytest.approx(probe.token_logits(hidden)[0, 0].item())  # starts at the first token's logit
     assert probe_token_logits.shared_prefix([[1, 2, 3, 4], [1, 2, 9], [1, 2, 3]]) == 2
+
+
+def test_compute_target_loss_keeps_its_two_terms_apart():
+    """With a probe the attack's loss is a mix. The two terms of the last forward stay readable, per candidate."""
+    from transformers import LlamaConfig, LlamaForCausalLM
+
+    torch.manual_seed(0)
+    model = LlamaForCausalLM(LlamaConfig(vocab_size=40, hidden_size=16, intermediate_size=32, num_hidden_layers=3,
+                                         num_attention_heads=2, num_key_value_heads=2)).eval()
+    attack = _attack(detector_loss_coeff=0.25)
+    attack.detector, attack.detector_threshold = FixedScore(), -1.0
+    embeds = model.get_input_embeddings()(torch.randint(0, 40, (3, 9)))
+    target = torch.randint(0, 40, (1, 4))
+    with torch.no_grad():
+        mixed, _ = attack._compute_target_loss(model, input_embeds=embeds, target_ids=target)
+        target_loss, probe_loss = attack._last_loss_terms
+        attack.detector = None
+        plain, _ = attack._compute_target_loss(model, input_embeds=embeds, target_ids=target)
+    assert target_loss.shape == probe_loss.shape == (3,)
+    assert torch.allclose(target_loss, plain, atol=1e-5)  # the target term is the loss of the attack without a probe
+    assert torch.allclose(mixed, 0.75 * target_loss + 0.25 * probe_loss, atol=1e-5)

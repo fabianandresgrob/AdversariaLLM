@@ -259,6 +259,29 @@ S-floor-probe_only-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_only-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-floor/sysfloor-probe_only-s0/final_reader.pt
+# system-esg-refit: as the floor systems, with a strong probe refit after every model step (40 updates at 1e-4)
+S-refit-det-f0-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit/sysrefit-probe-f0.0-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit/sysrefit-probe-f0.0-s0/final_reader.pt
+S-refit-grad-f05-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit/sysrefit-probe_grad-f0.5-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit/sysrefit-probe_grad-f0.5-s0/final_reader.pt
 S-na-probe_only-s0:
   # the systems of system-esg-noattack: trained without an attack, layer-16 probe from random weights
   id: meta-llama/Meta-Llama-3.1-8B-Instruct

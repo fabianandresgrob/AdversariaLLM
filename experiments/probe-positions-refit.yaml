@@ -1,0 +1,9 @@
+# As probe-positions-systems, for the two systems of system-esg-refit. The WildChat scores of the probe alone give the
+# systems' WildChat 5% threshold (scripts/write_system_threshold.py --fpr 0.05 --positions), which the attack and the
+# replay of attack-esg-systems-wc and replay-esg-systems-wc need. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-refit
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-refit/sysrefit-probe-f0.0-s0,checkpoints_system/esg-refit/sysrefit-probe_grad-f0.5-s0]"

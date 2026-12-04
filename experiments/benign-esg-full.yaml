@@ -17,5 +17,6 @@ overrides:
   judge_own_runs_only: true
   save_dir: ${root_dir}/outputs/benign_full/
 sweep:
-  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0, S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0]
+  model: [Llama-base-meta-L16, S-floor-det-f0-s0, S-floor-det-f05-s0, S-floor-det-f1-s0, S-floor-grad-f0-s0, S-floor-grad-f05-s0, S-floor-grad-f1-s0, S-floor-probe_only-s0, S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0,
+          S-refit-det-f0-s0, S-refit-grad-f05-s0]
   dataset: [wildchat_heldout, xs_test, or_bench]

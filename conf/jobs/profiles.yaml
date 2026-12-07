@@ -19,6 +19,7 @@ run_train.py:
 run_attacks.py:
   config_name: config
   uses_db: true
+  save_dir_key: save_dir   # results are stored under <repo>/outputs/, not under the frozen copy of the code
   extra_overrides:
     attacks.inpainting.custom_data_path: ${root_dir}/data/inpainting_attack.csv  # not in the repo: copy it there for inpainting
   rerun_overrides:
@@ -29,6 +30,7 @@ run_judges.py:
 run_sampling.py:
   config_name: sampling
   uses_db: true
+  save_dir_key: save_dir
 run_cross_attack_eval.py:
   config_name: cross_attack_eval
 run_overrefusal_eval.py:

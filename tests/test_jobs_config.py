@@ -44,7 +44,7 @@ def test_profile_matches_hydra_config(entrypoint, profile):
     assert f'config_name="{profile.config_name}"' in (REPO / entrypoint).read_text()
     with hydra.initialize_config_dir(config_dir=str(REPO / "conf"), version_base="1.3"):
         cfg = hydra.compose(config_name=profile.config_name)
-    keys = [k for k in (profile.name_key, profile.wandb_dir_key) if k]
+    keys = [k for k in (profile.name_key, profile.wandb_dir_key, profile.save_dir_key) if k]
     keys += list(profile.extra_overrides) + list(profile.rerun_overrides)
     for key in keys:
         assert OmegaConf.select(cfg, key, default=_MISSING, throw_on_resolution_failure=False) is not _MISSING, key

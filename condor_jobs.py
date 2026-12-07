@@ -78,6 +78,9 @@ def select_runs(runs, only: list[str] | None, store: RunStore, queue, rerun: boo
 
 def build_record(run, profile, attempt_dir: Path, site: dict, workdir: Path, commit: str, limits, res, attempt: int):
     injected = injected_overrides(profile, attempt_dir, attempt)
+    if profile.save_dir_key:
+        # the database keeps each result's path: through the frozen copy it would break when that copy is pruned
+        injected[profile.save_dir_key] = f"{Path(site['repo']) / 'outputs'}/"
     env = dict(site.get("env", {}))
     if profile.uses_db:
         env["ADVLLM_DB"] = f"file:{site['db_root']}"

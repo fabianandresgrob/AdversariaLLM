@@ -202,6 +202,7 @@ class Profile:
     hydra_dir: bool = True                  # inject hydra.run.dir=<attempt>/hydra
     wandb_dir_key: str | None = None        # inject <key>=<attempt>/wandb
     uses_db: bool = False                   # pass ADVLLM_DB into the run environment
+    save_dir_key: str | None = None         # inject <key>=<repo>/outputs/, so stored paths do not go through the frozen copy
     extra_overrides: dict = field(default_factory=dict)   # always injected; str values get env-var expansion
     rerun_overrides: dict = field(default_factory=dict)   # injected for attempt >= 2
 

@@ -280,3 +280,21 @@ def test_bid_below_the_minimum_is_refused():
 
     with pytest.raises(SystemExit, match="minimum bid"):
         condor_jobs.main(["submit", "coop-W-coop", "--bid", "10", "--gpu", "a100-80"])
+
+
+def test_build_record_stores_results_under_the_repo_not_the_frozen_copy():
+    from types import SimpleNamespace
+
+    import condor_jobs
+    from adversariallm.jobs.spec import Profile
+
+    run = SimpleNamespace(entrypoint="run_attacks.py", overrides={}, config_hash="h", artifacts=[], time_per_run="1h")
+    limits = SimpleNamespace(bid=15, max_price=30)
+    res = SimpleNamespace(cpus=8, memory_gb=64, gpus=1, gpu="a100-40")
+    site = {"repo": "/home/u/repo", "db_root": "/home/u/db"}
+    build = lambda profile: condor_jobs.build_record(
+        run, profile, Path("/runs/a/1"), site, Path("/runs/_code/abc"), "abc", limits, res, 1)
+    record = build(Profile(uses_db=True, save_dir_key="save_dir"))
+    assert record["injected_overrides"]["save_dir"] == "/home/u/repo/outputs/"
+    assert "save_dir=/home/u/repo/outputs/" in record["args"]
+    assert "save_dir" not in build(Profile(uses_db=True))["injected_overrides"]

@@ -282,6 +282,40 @@ S-refit-grad-f05-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit/sysrefit-probe_grad-f0.5-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit/sysrefit-probe_grad-f0.5-s0/final_reader.pt
+# system-esg-refit2: the gradient arm of system-esg-refit with a lower probe learning rate (lr) and/or a lower attack.probe_coeff (c)
+S-refit2-lr1e-4-c025-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr0.0001-c0.25-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr0.0001-c0.25-s0/final_reader.pt
+S-refit2-lr3e-5-c05-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s0/final_reader.pt
+S-refit2-lr3e-5-c025-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.25-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.25-s0/final_reader.pt
 S-na-probe_only-s0:
   # the systems of system-esg-noattack: trained without an attack, layer-16 probe from random weights
   id: meta-llama/Meta-Llama-3.1-8B-Instruct

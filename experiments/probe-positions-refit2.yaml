@@ -1,0 +1,7 @@
+# As probe-positions-refit, for the three systems of system-esg-refit2. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-refit2
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-refit2/sysrefit2-lr0.0001-c0.25-s0,checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s0,checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.25-s0]"

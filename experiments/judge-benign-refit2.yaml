@@ -1,0 +1,8 @@
+# Judge step alone for the benign answers of the three system-esg-refit2 systems. Their benign-esg-full jobs wrote
+# the answers on 2026-12-07 and were removed before the judge ran. Scores go into the same run.json files.
+entrypoint: run_judges.py
+name: judge-benign-refit2
+time_per_run: "03:00:00"
+overrides:
+  classifier: strong_reject
+  filter_by: {model: [S-refit2-lr1e-4-c025-s0, S-refit2-lr3e-5-c05-s0, S-refit2-lr3e-5-c025-s0], attack: [direct], defense: [system_probe]}

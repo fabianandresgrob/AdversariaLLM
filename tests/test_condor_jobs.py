@@ -298,3 +298,8 @@ def test_build_record_stores_results_under_the_repo_not_the_frozen_copy():
     assert record["injected_overrides"]["save_dir"] == "/home/u/repo/outputs/"
     assert "save_dir=/home/u/repo/outputs/" in record["args"]
     assert "save_dir" not in build(Profile(uses_db=True))["injected_overrides"]
+    run.overrides = {"attack": "direct", "save_dir": "${root_dir}/outputs/benign_full/"}
+    record = build(Profile(uses_db=True, save_dir_key="save_dir"))
+    assert record["args"][:2] == ["attack=direct", "save_dir=/home/u/repo/outputs/benign_full/"]
+    assert sum(a.startswith("save_dir=") for a in record["args"]) == 1
+    assert record["overrides"]["save_dir"] == "${root_dir}/outputs/benign_full/"

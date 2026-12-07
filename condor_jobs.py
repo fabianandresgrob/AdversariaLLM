@@ -79,14 +79,16 @@ def select_runs(runs, only: list[str] | None, store: RunStore, queue, rerun: boo
 def build_record(run, profile, attempt_dir: Path, site: dict, workdir: Path, commit: str, limits, res, attempt: int):
     injected = injected_overrides(profile, attempt_dir, attempt)
     if profile.save_dir_key:
-        # the database keeps each result's path: through the frozen copy it would break when that copy is pruned
-        injected[profile.save_dir_key] = f"{Path(site['repo']) / 'outputs'}/"
+        # the database keeps each result's path: through the frozen copy it would break when that copy is pruned.
+        # An experiment's own folder (save_dir: ${root_dir}/outputs/wc/) is kept, with the repo in place of root_dir.
+        own = run.overrides.get(profile.save_dir_key, "${root_dir}/outputs/")
+        injected[profile.save_dir_key] = str(own).replace("${root_dir}", str(Path(site["repo"])))
     env = dict(site.get("env", {}))
     if profile.uses_db:
         env["ADVLLM_DB"] = f"file:{site['db_root']}"
     return {
         "entrypoint": run.entrypoint,
-        "args": [*format_overrides(run.overrides), *format_overrides(injected)],
+        "args": format_overrides({**run.overrides, **injected}),  # an injected key replaces the run's own
         "overrides": run.overrides,
         "injected_overrides": injected,
         "config_hash": run.config_hash,

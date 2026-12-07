@@ -538,10 +538,19 @@ def run_system_training(cfg):
         _set_requires_grad(model_params_trainable, False)
         _set_requires_grad(reader_params, False)
         adv_embeds = _adv_embeds(attack, model, batch, reader=target, use_detector=probe_aware)
+        # the attack object keeps the losses of its last call only, and the benign attack below is another call
+        attack_logs = {}
+        if attack is not None:
+            attack_logs["attack_loss"] = attack.last_target_loss
+            if probe_aware:
+                attack_logs["attack_probe_loss"] = attack.last_detector_loss
         benign_now = None
         if n_ben:
             b_batch = as_attack_batch(_to_device(next(benign_att), device))
             benign_now = (_adv_embeds(attack, model, b_batch, reader=target, use_detector=probe_aware), b_batch)
+            attack_logs["attack_benign_loss"] = attack.last_target_loss
+            if probe_aware:
+                attack_logs["attack_benign_probe_loss"] = attack.last_detector_loss
 
         # 2. model, with the probe as it is before its own update on this batch (skipped when the model is frozen)
         logs = {}
@@ -567,10 +576,7 @@ def run_system_training(cfg):
         if probe_losses:
             logs["probe"], logs["probe_last"] = sum(probe_losses) / len(probe_losses), probe_losses[-1]
         logs["lr_model"] = opt_model.param_groups[0]["lr"]
-        if attack is not None:
-            logs["attack_loss"] = attack.last_target_loss
-            if probe_aware:
-                logs["attack_probe_loss"] = attack.last_detector_loss
+        logs.update(attack_logs)
         if ema is not None:
             ema.update()
         report(logs, step)

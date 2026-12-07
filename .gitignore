@@ -20,5 +20,6 @@ slurm_logs/
 /wandb_logs
 /checkpoints_probe
 /checkpoints_baselines
+/checkpoints_system
 .venv/
 *.egg-info/

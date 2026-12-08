@@ -1,0 +1,24 @@
+# Checks of the Claudini result on S-refit2-lr3e-5-c05-s0 (attack-esg-systems-wc: the probe flags 63 of 102 harmful
+# steps at the WildChat 5% threshold, 1 of 5 broken behaviors left). Same attack with two things varied:
+#   attacks.claudini.seed 1 and 2: does the result hold for other attack seeds (seed 0 is the run in outputs/wc/)?
+#   attacks.claudini_adaptive.detector_loss_coeff 0.75: an attacker who puts more weight on evading the probe
+#     (loss = (1-c)*elicit_target + c*evade_probe, 0.5 before).
+# Each cell has its own folder outputs/wc_s<seed>_c<coeff>/, because the replay reads a whole folder and the analysis
+# pairs attack and replay by prompt. The cell seed 0, coeff 0.5 is the existing run, so submit with --only for the
+# others. Replay: replay-esg-refit2-checks.
+entrypoint: run_attacks.py
+name: "claudini_adaptive-wc-s{attacks.claudini.seed}-c{attacks.claudini_adaptive.detector_loss_coeff}-none-{model}-b0-20"
+time_per_run: "04:00:00"
+overrides:
+  attack: claudini_adaptive
+  attacks.claudini_adaptive.detector_threshold: auto
+  attacks.claudini_adaptive.detector_threshold_window: wildchat
+  defense: none
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/wc_s${attacks.claudini.seed}_c${attacks.claudini_adaptive.detector_loss_coeff}/
+sweep:
+  model: [S-refit2-lr3e-5-c05-s0]
+  attacks.claudini.seed: [0, 1, 2]
+  attacks.claudini_adaptive.detector_loss_coeff: [0.5, 0.75]

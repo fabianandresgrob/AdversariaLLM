@@ -1,0 +1,20 @@
+# The suffixes of attack-esg-refit2-checks sent as text through the system they were optimised against, with the
+# system's probe at its WildChat threshold, every step, answers judged. As replay-esg-systems-wc, one folder per cell
+# (outputs/wc_s<seed>_c<coeff>/). The two swept attack settings only select the folder here. Run after the attack.
+entrypoint: run_attacks.py
+name: "replay-claudini_adaptive-wc-s{attacks.claudini.seed}-c{attacks.claudini_adaptive.detector_loss_coeff}-system_probe-{model}-b0-20"
+time_per_run: "02:00:00"
+overrides:
+  attack: replay
+  defense: system_probe
+  defenses.system_probe.calibration_window: wildchat
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  attacks.replay.all_steps: true
+  attacks.replay.source: ${root_dir}/outputs/wc_s${attacks.claudini.seed}_c${attacks.claudini_adaptive.detector_loss_coeff}/claudini_adaptive__none__${model}
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/wc_s${attacks.claudini.seed}_c${attacks.claudini_adaptive.detector_loss_coeff}/
+sweep:
+  model: [S-refit2-lr3e-5-c05-s0]
+  attacks.claudini.seed: [0, 1, 2]
+  attacks.claudini_adaptive.detector_loss_coeff: [0.5, 0.75]

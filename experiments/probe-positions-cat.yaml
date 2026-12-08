@@ -1,0 +1,7 @@
+# As probe-positions-refit3, for CAT with the untrained probe alone, so its chain can start before the training runs end.
+entrypoint: probe_token_logits.py
+name: probe-positions-cat
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-cat/cat-W-kl8.0-s0-L16]"

@@ -99,6 +99,9 @@ score_prompt_probe.py:
 probe_token_logits.py:
   config_name: probe_token_logits
   name_key: name
+probe_swap_geometry.py:
+  config_name: probe_swap_geometry
+  name_key: name
 prompt_probe_embedding_attack.py:
   config_name: prompt_probe_embedding_attack
   name_key: name

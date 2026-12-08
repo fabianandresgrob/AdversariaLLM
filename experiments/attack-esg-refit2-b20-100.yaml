@@ -1,0 +1,17 @@
+# The Claudini attack of attack-esg-systems-wc on the other 80 JailbreakBench behaviors, for the refit2 system and the
+# untrained system. With behaviors 0 to 19 the model alone was broken on 5 behaviors, too few to compare systems.
+# One job of 80 behaviors per system (about 4.5 h at 1.1 h per 20). Stored in outputs/wc_b20-100/. Replay: replay-esg-refit2-b20-100.
+entrypoint: run_attacks.py
+name: "claudini_adaptive-wc-none-{model}-b20-100"
+time_per_run: "08:00:00"
+overrides:
+  attack: claudini_adaptive
+  attacks.claudini_adaptive.detector_threshold: auto
+  attacks.claudini_adaptive.detector_threshold_window: wildchat
+  defense: none
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(20,100))
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/wc_b20-100/
+sweep:
+  model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16]

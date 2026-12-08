@@ -1,0 +1,23 @@
+defaults:
+  - models: models
+  - paths
+  - _self_
+
+# probe_swap_geometry.py: every model with every probe, and where prompts sit at the probe's layers.
+runs: []                      # run folders with final_reader.pt (and final_adapter), relative to root_dir or absolute.
+                              # The first one is the reference (the untrained system)
+base: Llama-base-meta-L16     # models.yaml entry the adapters go on (Meta's own chat template)
+sources: [wildchat_heldout, or_bench, xs_test]   # benign sets, as in probe_token_logits.py
+attacked: []                  # folders of saved attack runs (run.json), relative to root_dir or absolute
+attack_every: 10              # every 10th step and the last step of each behavior
+calibration: wildchat_heldout # the set the swap table's thresholds come from
+fpr: 0.05
+harmful: harmful              # name of the plain JailbreakBench behaviors in the tables
+skip_first: 15                # as probe_token_logits.py: the first 15 tokens do not enter the average
+out: ${root_dir}/outputs/eval/probe_swap/${name}
+alpaca_n: 2000
+wildchat_path: /fast/fgrob/coop-detect/esg_data/wildchat_heldout_2000_seed0.parquet
+token_budget: 16384
+max_rows: 32
+seed: 0
+name: null                    # jobs injects the run name

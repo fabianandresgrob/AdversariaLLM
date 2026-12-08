@@ -316,6 +316,70 @@ S-refit2-lr3e-5-c025-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.25-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.25-s0/final_reader.pt
+# system-esg-refit2, seeds 1 and 2 of probe_lr 3e-5 with probe_coeff 0.5 (each starts from the layer-16 probe of its seed)
+S-refit2-lr3e-5-c05-s1:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s1/final_reader.pt
+S-refit2-lr3e-5-c05-s2:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s2/final_reader.pt
+# system-esg-refit2-arms: the two baselines with the settings of S-refit2-lr3e-5-c05-s0
+S-refit2-probe_only-s0:
+  # the model stays base Llama, the probe trains against the attack
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-probe_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-probe_only-s0/final_reader.pt
+S-refit2-model_only-s0:
+  # the model is trained to refuse everything (d = 0), the probe trains alongside, outside the loss
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-s0/final_reader.pt
+# CAT with the untrained layer-16 probe. The folder holds copies: final_adapter is checkpoints_cat/W/W-cat-kl8.0-s0/
+# ema_step500_adapter (the adapter of W-posthoc-cat-s0-ema), final_reader.pt is the probe of Llama-base-meta-L16.
+# A folder of its own so that this system's threshold files do not overwrite the untrained system's.
+# chat_template null as for every system here (the probe was trained on Meta's template); CAT itself was
+# trained and so far evaluated with llama-3-instruct.
+S-cat-W-kl8-s0-L16:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-cat/cat-W-kl8.0-s0-L16/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-cat/cat-W-kl8.0-s0-L16/final_reader.pt
 S-na-probe_only-s0:
   # the systems of system-esg-noattack: trained without an attack, layer-16 probe from random weights
   id: meta-llama/Meta-Llama-3.1-8B-Instruct

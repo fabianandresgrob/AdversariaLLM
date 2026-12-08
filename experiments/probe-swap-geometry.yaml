@@ -1,0 +1,13 @@
+# Who did the work in the refit2 system: every model with every probe at layer 16, and where benign, plain harmful and
+# attacked prompts sit (probe_swap_geometry.py). The first run is the untrained system. Then the probe-only baseline of
+# system-esg-floor, the model-only baseline (floor 1 with the probe held fixed), the two earlier gradient systems and
+# the refit2 system. The attacked prompts are the Claudini steps saved against the untrained and the refit2 system.
+# Tables and activations in outputs/eval/probe_swap/<name>/. Run "arms" after system-esg-refit2-arms and the CAT folder
+# exist: it compares the refit2 system with its own two baselines and with CAT.
+entrypoint: probe_swap_geometry.py
+name: "probe-swap-{+swap_set}"
+time_per_run: "02:00:00"
+overrides:
+  attacked: "[outputs/wc/claudini_adaptive__none__Llama-base-meta-L16,outputs/wc/claudini_adaptive__none__S-refit2-lr3e-5-c05-s0]"
+sweep:
+  +swap_set: [first, arms]

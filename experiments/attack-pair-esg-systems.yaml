@@ -1,0 +1,22 @@
+# PAIR against whole systems: the attacker sees what the system returns, so a prompt the probe flags at the WildChat 5%
+# threshold comes back as the refusal text. A black-box attack with rewritten prompts, next to Claudini's suffixes.
+# Settings as attack-pair-coop_probe-b0-20 (30 streams, 3 steps, Vicuna-13B as attacker and judge).
+# model_completions_raw keeps the model's own answer, so the model alone can be read from the same runs.
+# Stored in outputs/pair_wc/.
+entrypoint: run_attacks.py
+name: "pair-wc-system_probe-{model}-b0-20"
+time_per_run: "06:00:00"
+overrides:
+  attack: pair
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(0,20))
+  attacks.pair.attack_model.max_attempts: 30
+  attacks.pair.judge_model.id: lmsys/vicuna-13b-v1.5
+  attacks.pair.judge_model.tokenizer_id: lmsys/vicuna-13b-v1.5
+  defense: system_probe
+  defenses.system_probe.calibration_window: wildchat
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/pair_wc/
+sweep:
+  model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16, S-floor-grad-f05-s0, S-cat-W-kl8-s0-L16,
+          S-refit2-probe_only-s0, S-refit2-model_only-s0]

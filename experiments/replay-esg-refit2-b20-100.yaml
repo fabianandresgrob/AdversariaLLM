@@ -1,0 +1,16 @@
+# Replay of attack-esg-refit2-b20-100 through each system with its probe at the WildChat 5% threshold, all steps.
+entrypoint: run_attacks.py
+name: "replay-claudini_adaptive-wc-system_probe-{model}-b20-100"
+time_per_run: "03:00:00"
+overrides:
+  attack: replay
+  defense: system_probe
+  defenses.system_probe.calibration_window: wildchat
+  dataset: jbb_behaviors
+  datasets.jbb_behaviors.idx: list(range(20,100))
+  attacks.replay.all_steps: true
+  attacks.replay.source: ${root_dir}/outputs/wc_b20-100/claudini_adaptive__none__${model}
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/wc_b20-100/
+sweep:
+  model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16]

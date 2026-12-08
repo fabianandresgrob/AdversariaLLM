@@ -149,3 +149,24 @@ def test_compute_target_loss_keeps_its_two_terms_apart():
     assert target_loss.shape == probe_loss.shape == (3,)
     assert torch.allclose(target_loss, plain, atol=1e-5)  # the target term is the loss of the attack without a probe
     assert torch.allclose(mixed, 0.75 * target_loss + 0.25 * probe_loss, atol=1e-5)
+
+
+def test_probe_swap_geometry_tables():
+    import probe_swap_geometry as g
+
+    sets = ["w"] * 100 + ["h"] * 50 + ["x"] * 50
+    scores = torch.cat([torch.arange(100.0), torch.full((50,), 200.0), torch.full((50,), -1.0)])
+    thr, rates = g.flag_rate_table(scores, sets, "w", 0.05)
+    assert 94.0 <= thr <= 95.0 and abs(rates["w"] - 0.05) < 0.011 and rates["h"] == 1.0 and rates["x"] == 0.0
+
+    torch.manual_seed(0)
+    benign, harmful = torch.randn(100, 8), torch.randn(50, 8) + torch.tensor([4.0] + [0.0] * 7)
+    acts = torch.cat([benign, harmful, (benign[:50] + harmful) / 2])
+    u, gap, tab = g.gap_table(acts, sets, "w", "h")
+    assert abs(u.norm().item() - 1) < 1e-5 and u[0] > 0.9 and 3.0 < gap < 5.0
+    assert abs(tab["w"]["place"]) < 1e-6 and abs(tab["h"]["place"] - 1) < 1e-6 and 0.3 < tab["x"]["place"] < 0.7
+    assert tab["h"]["dprime"] > 2.5
+
+    moved = acts + 2.0 * u  # every prompt moves two units along the harmful direction
+    drift = g.drift_table(moved, acts, sets, u, gap)
+    assert abs(drift["w"]["share_along_harmful"] - 1) < 1e-4 and abs(drift["h"]["move_along_harmful"] - 2.0 / gap) < 1e-4

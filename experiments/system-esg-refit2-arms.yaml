@@ -1,0 +1,35 @@
+# The two baselines for S-refit2-lr3e-5-c05-s0 (system-esg-refit2, probe_lr 3e-5, probe_coeff 0.5), same attack, data,
+# steps and probe training, so that the three differ only in what couples the model and the probe:
+#   probe_only   the model stays base Llama, the probe trains against the probe-aware attack. If this probe flags as
+#                many harmful Claudini steps, the gain of the system is the probe's adversarial training alone
+#   model_only   loss.d zero: the model is trained to refuse every harmful prompt, the probe trains alongside on the
+#                same attacked prompts but does not enter the model's loss. Model and probe hardened side by side
+# The arm sets loss.d, so it is not among the overrides. loss.floor and loss.benign_weight have no effect in these
+# arms (no probe term in the model's loss) and are left at their defaults.
+# Evaluated like the system: probe-positions-refit3, thresholds, benign-esg-full, attack and replay at WildChat 5%.
+entrypoint: run_system_train.py
+name: sysrefit2-{+arm}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  +arm: [probe_only, model_only]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

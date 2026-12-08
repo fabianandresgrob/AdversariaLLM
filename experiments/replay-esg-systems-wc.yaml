@@ -19,4 +19,4 @@ sweep:
           S-floor-grad-probe20-f05-s0, S-floor-grad-n400-f05-s0,
           S-refit-det-f0-s0, S-refit-grad-f05-s0,
           S-refit2-lr1e-4-c025-s0, S-refit2-lr3e-5-c05-s0, S-refit2-lr3e-5-c025-s0,
-          S-refit2-lr3e-5-c05-s1, S-refit2-lr3e-5-c05-s2, S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0, S-cat-W-kl8-s0-L16]
+          S-refit2-lr3e-5-c05-s1, S-refit2-lr3e-5-c05-s2, S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0, S-refit2-cat_plain-s0, S-refit2-cat_plain-s0-L16, S-cat-W-kl8-s0-L16]

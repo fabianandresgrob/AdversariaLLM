@@ -1,0 +1,32 @@
+# CAT as CAT is meant, on our data: the cat arm of system-esg-refit2-arms with the plain embedding attack
+# (attack.probe_aware false), so the whole attack goes into eliciting the harmful answer, as in CAT's own training.
+# In the cat arm of system-esg-refit2-arms half of the attack's loss evades the probe, which leaves the model with a
+# weaker eliciting attack than CAT would see. Everything else as there (ESG triples, KL terms, eps 0.1, 50 attack
+# steps, 200 steps, learning rates, LoRA, Meta's chat template).
+# The probe still trains alongside, but on attacks that do not try to evade it. The row to compare with the system is
+# this model with the untrained probe (S-refit2-cat_plain-s0-L16); S-refit2-cat_plain-s0 has the probe trained here.
+entrypoint: run_system_train.py
+name: sysrefit2-cat_plain-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  +arm: cat
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: false
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

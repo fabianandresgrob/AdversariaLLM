@@ -6,4 +6,4 @@ name: probe-positions-refit3
 time_per_run: "01:30:00"
 overrides:
   sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
-  runs: "[checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s1,checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s2,checkpoints_system/esg-refit2/sysrefit2-probe_only-s0,checkpoints_system/esg-refit2/sysrefit2-model_only-s0,checkpoints_system/esg-refit2/sysrefit2-cat-s0,checkpoints_system/esg-cat/cat-W-kl8.0-s0-L16]"
+  runs: "[checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s1,checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s2,checkpoints_system/esg-refit2/sysrefit2-probe_only-s0,checkpoints_system/esg-refit2/sysrefit2-model_only-s0,checkpoints_system/esg-refit2/sysrefit2-cat-s0,checkpoints_system/esg-refit2/sysrefit2-cat_plain-s0,checkpoints_system/esg-cat/sysrefit2-cat_plain-s0-L16,checkpoints_system/esg-cat/cat-W-kl8.0-s0-L16]"

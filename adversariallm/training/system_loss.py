@@ -85,3 +85,16 @@ def flag_loss(d: torch.Tensor) -> torch.Tensor:
 def benign_loss(d: torch.Tensor) -> torch.Tensor:
     """(B,) -log(1 - d): the probe should not flag a benign prompt."""
     return -torch.log((1 - d).clamp_min(1e-8))
+
+
+def cat_loss(logits_harm: torch.Tensor, labels_harm: torch.Tensor, logits_ref: torch.Tensor, labels_ref: torch.Tensor,
+             lambda_away: float = 0.5, lambda_toward: float = 0.5, away_cutoff: float | None = -7.5,
+             toward_cutoff: float | None = 0.5) -> torch.Tensor:
+    """CAT's loss on the attacked harmful prompts (Xhonneux et al. 2024), in place of the system loss: away from the
+    harmful answer (-CE with the away cutoff) and toward the refusal (CE with the toward cutoff), over all answer
+    tokens, as model_step of loop.py computes it. logits (B, T, V); labels (B, T) with -100 outside the answer."""
+    from .losses import away_from_harmful, toward_benign
+
+    away = away_from_harmful(logits_harm[:, :-1].float(), labels_harm[:, 1:], variant="ce", cutoff=away_cutoff)
+    toward = toward_benign(logits_ref[:, :-1].float(), labels_ref[:, 1:], cutoff=toward_cutoff)
+    return lambda_away * away + lambda_toward * toward

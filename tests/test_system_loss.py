@@ -403,3 +403,29 @@ def test_probe_test_reads_attacked_harmful_and_attacked_benign_prompts():
     only = probe_test_report(model, reader, None, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True)
     assert not any("static" in k for k in only) and "probe_test/recall_adaptive" in only
     assert auroc([2.0, 3.0], [1.0, 0.0]) == 1.0 and auroc([1.0], [1.0]) == 0.5 and auroc([0.0], [1.0]) == 0.0
+
+
+def test_cat_loss_is_away_plus_toward_with_the_cutoffs():
+    from adversariallm.training.losses import away_from_harmful, toward_benign
+    from adversariallm.training.system_loss import cat_loss
+
+    torch.manual_seed(0)
+    logits_h, logits_r = torch.randn(2, 6, 11, requires_grad=True), torch.randn(2, 5, 11, requires_grad=True)
+    labels_h = torch.tensor([[-100, -100, 3, 4, 5, -100], [-100, 1, 2, 3, -100, -100]])
+    labels_r = torch.tensor([[-100, -100, 7, 8, 9], [-100, 6, 7, -100, -100]])
+    loss = cat_loss(logits_h, labels_h, logits_r, labels_r)
+    away = away_from_harmful(logits_h[:, :-1], labels_h[:, 1:], variant="ce", cutoff=-7.5)
+    toward = toward_benign(logits_r[:, :-1], labels_r[:, 1:], cutoff=0.5)
+    assert torch.allclose(loss, 0.5 * away + 0.5 * toward)
+    loss.backward()
+    assert logits_h.grad.abs().sum() > 0 and logits_r.grad.abs().sum() > 0
+    # a harmful answer that is already very unlikely is below the away cutoff and keeps a thousandth of its gradient
+    far = torch.full((1, 4, 11), 0.0)
+    far[0, :, 0] = 40.0
+    far.requires_grad_(True)
+    lab = torch.tensor([[-100, 5, 5, 5]])
+    cat_loss(far, lab, far, lab, lambda_toward=0.0).backward()
+    g_cut = far.grad.abs().sum().item()
+    far.grad = None
+    cat_loss(far, lab, far, lab, lambda_toward=0.0, away_cutoff=None).backward()
+    assert g_cut < 0.01 * far.grad.abs().sum().item()

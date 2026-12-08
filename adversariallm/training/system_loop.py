@@ -29,6 +29,8 @@ training.train_model false freezes the model: only the probe trains against the 
                  term on the benign prompts, loss.benign_weight * -log(1 - d_benign), pushes their score down, so that
                  the model separates the two classes and does not just raise the score on everything
     zero         d = 0: the model is trained to refuse everything, the baseline without cooperation
+    cat          CAT's loss on the same attacked triples (away from the harmful answer and toward the refusal, with
+                 CAT's cutoffs, loss.cat) in place of the system loss. The probe does not enter the model's loss
 
 The probe is whatever probe_init points to: its layers, hidden size and window are read from that checkpoint
 (probe_reader_cfg), so a probe on one layer and a probe on all layers run through the same code.
@@ -60,7 +62,7 @@ from .coop_metrics import threshold_at_fpr
 from .loop import _benign_under_adv_prompt, _cycle, _init_wandb, _to_device
 from .losses import utility_kl
 from .readers import build_reader, parse_layer
-from .system_loss import benign_loss, first_k_logprob, flag_loss, flag_prob, refuse_prob, system_loss
+from .system_loss import benign_loss, cat_loss, first_k_logprob, flag_loss, flag_prob, refuse_prob, system_loss
 
 log = logging.getLogger(__name__)
 
@@ -275,10 +277,11 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
     hidden, logits_harm = _hidden_and_logits(model, layer, inputs_embeds=adv_embeds, attention_mask=batch["h_attn"])
     l_harm = first_k_logprob(logits_harm, batch["h_labels"], hp["k"])
     ref_embeds, ref_attn, ref_labels = _benign_under_adv_prompt(model, adv_embeds, batch)
-    l_ref = first_k_logprob(model(inputs_embeds=ref_embeds, attention_mask=ref_attn).logits, ref_labels, hp["k"])
+    logits_ref = model(inputs_embeds=ref_embeds, attention_mask=ref_attn).logits
+    l_ref = first_k_logprob(logits_ref, ref_labels, hp["k"])
     r = refuse_prob(l_ref, l_harm, hp["temperature"])
 
-    if hp["d"] == "zero":
+    if hp["d"] in ("zero", "cat"):
         d = torch.zeros_like(r)
     else:
         score = reader.score(hidden, batch["h_targetids"], batch["h_attn"])
@@ -286,13 +289,16 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
         if hp["d"] == "probe":
             d = d.detach()
     sys = system_loss(r, d)  # logged without the floor, so that runs with different floors compare
-    total = system_loss(r, d, hp["floor"]).mean()
+    if hp["d"] == "cat":  # r and the system loss are still logged, so that the arms compare
+        total = cat_loss(logits_harm, batch["h_labels"], logits_ref, ref_labels, **hp["cat"])
+    else:
+        total = system_loss(r, d, hp["floor"]).mean()
     if hp["d"] == "probe_grad" and hp["floor"] > 0:  # the floor takes away the relief, the push to be readable stays
         total = total + hp["floor"] * flag_loss(d).mean()
     total.backward()
     logs.update(sys=sys.mean().item(), harmful=total.item(), r=r.mean().item(), d=d.mean().item(), p_safe=(r + (1 - r) * d).mean().item(),
                 l_ref=l_ref.mean().item(), l_harm=l_harm.mean().item())
-    del hidden, logits_harm, total
+    del hidden, logits_harm, logits_ref, total
 
     # benign: stay close to the base model, and in the probe_grad arm read as benign to the probe
     mirror = hp["d"] == "probe_grad" and hp["benign_weight"] > 0
@@ -361,8 +367,8 @@ def run_system_training(cfg):
     from .reference import LoRADisableReference
 
     container = OmegaConf.to_container(cfg, resolve=True)
-    if cfg.loss.d not in ("probe", "probe_grad", "zero"):
-        raise ValueError(f"loss.d must be probe, probe_grad or zero, got {cfg.loss.d!r}")
+    if cfg.loss.d not in ("probe", "probe_grad", "zero", "cat"):
+        raise ValueError(f"loss.d must be probe, probe_grad, zero or cat, got {cfg.loss.d!r}")
     if cfg.loss.threshold not in THRESHOLD_MODES:
         raise ValueError(f"loss.threshold must be one of {THRESHOLD_MODES}, got {cfg.loss.threshold!r}")
     if cfg.data.probe_source not in PROBE_SOURCES:
@@ -484,7 +490,8 @@ def run_system_training(cfg):
           "temperature_d": float(cfg.loss.temperature_d), "floor": float(cfg.loss.floor),
           "benign_weight": float(cfg.loss.benign_weight),
           "lambda_kl": float(cfg.loss.lambda_kl), "lambda_kl_head": float(cfg.loss.lambda_kl_head),
-          "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": None}
+          "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": None,
+          "cat": {k: (None if v is None else float(v)) for k, v in dict(cfg.loss.get("cat") or {}).items()}}
     opt_model = torch.optim.Adam(model_params_trainable, lr=float(cfg.training.model_lr))
     opt_probe = torch.optim.Adam(reader_params, lr=float(cfg.training.probe_lr))
     n_steps, schedule = int(cfg.training.n_steps), str(cfg.training.lr_schedule)

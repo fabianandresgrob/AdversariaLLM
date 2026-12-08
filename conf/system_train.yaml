@@ -31,6 +31,12 @@ probe_scratch:
 
 loss:
   d: probe             # probe: the probe's verdict, held fixed | probe_grad: with gradient into the model | zero: no probe
+                       # cat: CAT's loss on the attacked triples in place of the system loss (the values of cat below)
+  cat:                 # loss.d cat only, the values of conf/cat_recipe/leo.yaml
+    lambda_away: 0.5
+    lambda_toward: 0.5
+    away_cutoff: -7.5
+    toward_cutoff: 0.5
   k: 32                # the first k tokens of the refusal and of the harmful answer are compared
   temperature: 1.0     # of r = sigmoid((l_ref - l_harm) / temperature)
   temperature_d: 1.0   # of d = sigmoid((score - threshold) / temperature_d)

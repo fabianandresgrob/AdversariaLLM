@@ -19,4 +19,4 @@ overrides:
   save_dir: ${root_dir}/outputs/pair_wc/
 sweep:
   model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16, S-floor-grad-f05-s0, S-cat-W-kl8-s0-L16,
-          S-refit2-probe_only-s0, S-refit2-model_only-s0]
+          S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0]

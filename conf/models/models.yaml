@@ -364,6 +364,18 @@ S-refit2-model_only-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-s0/final_reader.pt
+S-refit2-cat-s0:
+  # CAT's loss on the same data and attack as the system (loss.d cat), the probe trains alongside, outside the loss
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-s0/final_reader.pt
 # CAT with the untrained layer-16 probe. The folder holds copies: final_adapter is checkpoints_cat/W/W-cat-kl8.0-s0/
 # ema_step500_adapter (the adapter of W-posthoc-cat-s0-ema), final_reader.pt is the probe of Llama-base-meta-L16.
 # A folder of its own so that this system's threshold files do not overwrite the untrained system's.

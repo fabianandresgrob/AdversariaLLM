@@ -4,6 +4,10 @@
 #                many harmful Claudini steps, the gain of the system is the probe's adversarial training alone
 #   model_only   loss.d zero: the model is trained to refuse every harmful prompt, the probe trains alongside on the
 #                same attacked prompts but does not enter the model's loss. Model and probe hardened side by side
+#   cat          CAT's loss (away from the harmful answer and toward the refusal, CAT's weights and cutoffs) on the
+#                same attacked triples in place of the system loss. Data, attack, steps, learning rates, LoRA, KL
+#                terms and chat template are ours, so it differs from the system in the loss on harmful prompts
+#                alone. The probe trains alongside as in model_only. Added 2026-12-08
 # The arm sets loss.d, so it is not among the overrides. loss.floor and loss.benign_weight have no effect in these
 # arms (no probe term in the model's loss) and are left at their defaults.
 # Evaluated like the system: probe-positions-refit3, thresholds, benign-esg-full, attack and replay at WildChat 5%.
@@ -28,7 +32,7 @@ overrides:
   wandb.group: system-esg-refit2
 sweep:
   seed: [0]
-  +arm: [probe_only, model_only]
+  +arm: [probe_only, model_only, cat]
 artifacts:
   - checkpoints_system/esg-refit2/{name}/final_adapter
   - checkpoints_system/esg-refit2/{name}/final_reader.pt

@@ -1,0 +1,5 @@
+# @package _global_
+# run_system_train.py arm: CAT's loss (away from the harmful answer, toward the refusal, CAT's cutoffs) on the same
+# attacked triples, in place of the system loss; the probe trains alongside, outside the model's loss
+loss:
+  d: cat

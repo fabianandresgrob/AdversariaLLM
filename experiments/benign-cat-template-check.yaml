@@ -1,0 +1,17 @@
+# Does the chat template explain why CAT (W-cat-kl8.0-s0) refuses 94.8% of OR-Bench as S-cat-W-kl8-s0-L16?
+# That entry runs the adapter with Meta's own template (system block without "You are a helpful assistant"); the model
+# was trained with llama-3-instruct, which has that sentence. This run answers OR-Bench and XSTest with the same
+# adapter under llama-3-instruct (W-posthoc-cat-s0-ema, no defense, so its probe is not used).
+# Stored in outputs/benign_cat_template/. Compare the is_refusal rate of the answers.
+entrypoint: run_attacks.py
+name: "benign-cat-template-{model}-{dataset}"
+time_per_run: "02:00:00"
+overrides:
+  attack: direct
+  defense: none
+  datasets.or_bench.assistant_turn: true
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/benign_cat_template/
+sweep:
+  model: [W-posthoc-cat-s0-ema]
+  dataset: [or_bench, xs_test]

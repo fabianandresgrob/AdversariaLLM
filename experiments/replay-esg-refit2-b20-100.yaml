@@ -13,4 +13,6 @@ overrides:
   judge_own_runs_only: true
   save_dir: ${root_dir}/outputs/wc_b20-100/
 sweep:
-  model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16]
+  # the baselines and training seeds 1 and 2 added 2026-12-10, submit them with --only
+  model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16,
+          S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0, S-refit2-lr3e-5-c05-s1, S-refit2-lr3e-5-c05-s2]

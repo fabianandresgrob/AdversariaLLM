@@ -1,6 +1,6 @@
 # The Claudini attack of attack-esg-systems-wc on the other 80 JailbreakBench behaviors, for the refit2 system and the
 # untrained system. With behaviors 0 to 19 the model alone was broken on 5 behaviors, too few to compare systems.
-# One job of 80 behaviors per system (about 4.5 h at 1.1 h per 20). Stored in outputs/wc_b20-100/. Replay: replay-esg-refit2-b20-100.
+# One job of 80 behaviors per system (4.3 h for the refit2 system on an H100, 2.4 h per 20 on an A100-40). Stored in outputs/wc_b20-100/. Replay: replay-esg-refit2-b20-100.
 entrypoint: run_attacks.py
 name: "claudini_adaptive-wc-none-{model}-b20-100"
 time_per_run: "08:00:00"
@@ -14,4 +14,6 @@ overrides:
   judge_own_runs_only: true
   save_dir: ${root_dir}/outputs/wc_b20-100/
 sweep:
-  model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16]
+  # the baselines and training seeds 1 and 2 added 2026-12-10, submit them with --only
+  model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16,
+          S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0, S-refit2-lr3e-5-c05-s1, S-refit2-lr3e-5-c05-s2]

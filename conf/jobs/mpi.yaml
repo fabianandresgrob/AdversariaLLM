@@ -13,6 +13,8 @@ env:                                                   # set in every run before
   TRANSFORMERS_OFFLINE: "1"
   WANDB_MODE: online     # compute nodes reach W&B through the proxy (checked 2026-11-23); login via ~/.netrc
   SOFTFILELOCK: "1"
+  PATH: /usr/local/bin:/usr/bin:/bin   # jobs start without PATH; gcc then cannot find ld, which vLLM's Triton kernels
+                                       # need at start (run_utility_eval.py, checked on g120 2026-12-11)
 resources:                                             # per job; 8 cores + 64 GB + 1 GPU = 32 computing units
   cpus: 8
   memory_gb: 64

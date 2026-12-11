@@ -7,6 +7,7 @@ name: utility-esg-base
 time_per_run: "02:00:00"
 overrides:
   lm_eval_venv: /home/fgrob/venvs/lm_eval
+  vllm.compilation_config: 0
   out: ${root_dir}/outputs/eval/utility/esg-systems/base
 artifacts:
   - outputs/eval/utility/esg-systems/base/utility.json

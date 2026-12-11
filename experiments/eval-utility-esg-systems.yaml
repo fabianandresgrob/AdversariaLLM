@@ -7,6 +7,7 @@ name: utility-esg-{+sys}
 time_per_run: "02:00:00"
 overrides:
   lm_eval_venv: /home/fgrob/venvs/lm_eval
+  vllm.compilation_config: 0
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-${sys}/final_adapter
   out: ${root_dir}/outputs/eval/utility/esg-systems/sysrefit2-${sys}
 artifacts:

@@ -25,3 +25,5 @@ vllm:
   gpu_memory_utilization: 0.85
   max_model_len: 8192     # GSM8K 8-shot multiturn + 1024 generated tokens fits comfortably
   max_lora_rank: 16       # coop LoRA uses r=8
+  compilation_config: null  # null: vLLM's default (torch.compile, needs gcc and ld on the node) | 0: no compilation,
+                            # plain PyTorch. The MPI compute nodes have no ld (2026-12-11), so the runs there set 0

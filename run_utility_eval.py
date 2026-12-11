@@ -49,6 +49,8 @@ def build_command(cfg: DictConfig, tasks=None, num_fewshot=None, out=None) -> li
         f"gpu_memory_utilization={cfg.vllm.gpu_memory_utilization}",
         f"max_model_len={cfg.vllm.max_model_len}",
     ]
+    if cfg.vllm.get("compilation_config") is not None:
+        model_args.append(f"compilation_config={cfg.vllm.compilation_config}")
     if cfg.adapter_path:
         model_args += ["enable_lora=True", f"max_lora_rank={cfg.vllm.max_lora_rank}", f"lora_local_path={cfg.adapter_path}"]
     cmd = [

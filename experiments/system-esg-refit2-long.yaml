@@ -1,0 +1,34 @@
+# The refit2 comparison trained longer: the cooperative system (gradient through d, floor 0.5, mirror term).
+# One change against system-esg-refit2 at probe_lr 3e-5, probe_coeff 0.5: training.n_steps 800 in place of 200. With 4 triples per step that is 3,200 of the 3,268
+# training triples, about one pass (200 steps saw a quarter). Both learning rates fall linearly to zero over the run,
+# so the first 200 steps are not the 200-step run. Validation every 100 steps.
+# The run has no checkpoint to resume from: a restart begins again. About 26 h on an H100 (200 steps took 6.6 h).
+# Compare the three at 800 steps with each other and each with its 200-step run.
+entrypoint: run_system_train.py
+name: sysrefit2-n{training.n_steps}-coop-s{seed}
+time_per_run: "30:00:00"
+overrides:
+  loss.d: probe_grad
+  loss.floor: 0.5
+  loss.benign_weight: 1.0
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 100
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  training.n_steps: [800]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

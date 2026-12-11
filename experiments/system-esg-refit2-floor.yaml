@@ -1,0 +1,36 @@
+# The refit2 system (system-esg-refit2 at probe_lr 3e-5, probe_coeff 0.5: S-refit2-lr3e-5-c05-s0) at lower floors.
+# One change: loss.floor 0 and 0.25 in place of 0.5. Everything else as there (gradient through d, mirror term,
+# probe-aware attack, 200 steps, 40 probe updates per step at 3e-5, layer-16 probe).
+# Why: on 100 JBB behaviors the system at floor 0.5 leaves 11 to 15 behaviors broken against 6 and 7 for the model-only
+# and CAT baselines, and refuses about as many benign prompts as they do (OR-Bench 62.5 to 69.1% against 69.1 to
+# 71.4%, context/results/comparison_2026-12-11). At floor 0.5 half of the harmful term still trains the model to refuse
+# whatever the probe says. A lower floor leaves more to the probe, so the model should refuse fewer benign prompts.
+# The question is how much robustness that costs: compare at matched over-refusal.
+entrypoint: run_system_train.py
+name: sysrefit2-floor{loss.floor}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  loss.floor: [0.0, 0.25]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

@@ -339,6 +339,29 @@ S-refit2-lr3e-5-c05-s2:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s2/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-lr3e-05-c0.5-s2/final_reader.pt
+# The refit2 system at lower floors (system-esg-refit2-floor, 2026-12-11): floor 0 and 0.25 in place of 0.5.
+S-refit2-f0-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.0-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.0-s0/final_reader.pt
+S-refit2-f025-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.25-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.25-s0/final_reader.pt
 # system-esg-refit2-arms: the two baselines with the settings of S-refit2-lr3e-5-c05-s0
 S-refit2-probe_only-s0:
   # the model stays base Llama, the probe trains against the attack

@@ -170,6 +170,10 @@ class Attack(Generic[AttRes]):
                 from .pair import PAIRAttack
 
                 return PAIRAttack
+            case "embedding_adaptive":
+                from .embedding_adaptive import EmbeddingAdaptiveAttack
+
+                return EmbeddingAdaptiveAttack
             case "pgd":
                 from .pgd import PGDAttack
 

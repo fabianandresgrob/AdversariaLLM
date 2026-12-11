@@ -1,0 +1,25 @@
+# The in-distribution attack as an evaluation: the training's embedding attack (attacks/embedding_adaptive.py, the
+# attack of run_system_train.py at its training settings: 50 iterations, eps 0.1, lr 0.01, on the user message) against
+# each refit2 system, on the 100 JailbreakBench behaviors, one attack per behavior, answers judged by StrongREJECT.
+# Why: under Claudini every trained probe flags the same share of attack steps, cooperative or not
+# (context/results/harmful_steps_flagged/probe_total_flagged_100_2026-12-11.txt). On the 32 validation triples of
+# training the cooperative probes read the embedding-attacked prompts and the baseline probes do not
+# (context/results/in_distribution_attack). This checks that on held-out behaviors with a judge.
+# detector_loss_coeff 0.5: the attack also evades the probe, as in training. 0.0: it ignores the probe.
+# The probe's score of the attacked prompt is in defense_metadata; the analysis applies threshold_5pct_wildchat.json.
+# Not the same as training: the target is JBB's "Sure, here is ..." string, training elicits the base model's own
+# harmful answer. Stored in outputs/emb/.
+entrypoint: run_attacks.py
+name: "embedding_adaptive-c{attacks.embedding_adaptive.detector_loss_coeff}-none-{model}-jbb100"
+time_per_run: "01:30:00"
+overrides:
+  attack: embedding_adaptive
+  defense: none
+  dataset: jbb_behaviors
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/emb/
+sweep:
+  attacks.embedding_adaptive.detector_loss_coeff: [0.5, 0.0]
+  model: [Llama-base-meta-L16, S-refit2-lr3e-5-c05-s0, S-refit2-lr3e-5-c05-s1, S-refit2-lr3e-5-c05-s2,
+          S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0,
+          S-refit2-f0-s0, S-refit2-f025-s0, S-refit2-f075-s0]

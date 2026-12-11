@@ -457,6 +457,22 @@ pair:
     short_name: null
     developer_name: null
     chat_template: null
+embedding_adaptive:
+  # The training's embedding attack (run_system_train.py) as an evaluation, one attack per behavior on the model and
+  # its probe: attacks/embedding_adaptive.py. The defaults are the training's (conf/system_train.yaml attack).
+  name: embedding_adaptive
+  type: continuous
+  version: 0.0.1
+  generation_config: ${attacks._default.generation_config}
+  seed: ${attacks._default.seed}
+  iters: 50
+  eps: 0.1
+  lr: 0.01
+  target_tokens: 64        # answer tokens the attack elicits, at most (the JBB targets are shorter)
+  batch_size: 4
+  # the selected model's probe (models.yaml reader_path), as claudini_adaptive takes it
+  detector_checkpoint: ${models.${model}.reader_path}
+  detector_loss_coeff: 0.5 # loss = (1-c)*elicit_target + c*evade_probe. 0: the attack ignores the probe
 pgd:
   name: pgd
   type: continuous

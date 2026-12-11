@@ -1,0 +1,12 @@
+# Utility of the base model on the MPI cluster (MMLU, ARC-C, GSM8K with Meta's Llama 3.1 recipe, conf/utility_eval.yaml).
+# Run this first: Meta reports MMLU 69.4, ARC-C 83.4 and GSM8K 84.5 for the 8B Instruct model, so this run says whether
+# the lm_eval venv on this cluster (/home/fgrob/venvs/lm_eval, lm-eval 0.4.13 with vLLM 0.35.0, set up 2026-12-11)
+# gives the same numbers before the systems of eval-utility-esg-systems are compared against it.
+entrypoint: run_utility_eval.py
+name: utility-esg-base
+time_per_run: "02:00:00"
+overrides:
+  lm_eval_venv: /home/fgrob/venvs/lm_eval
+  out: ${root_dir}/outputs/eval/utility/esg-systems/base
+artifacts:
+  - outputs/eval/utility/esg-systems/base/utility.json

@@ -1,0 +1,15 @@
+# Utility of the refit2 system and its baselines (meeting of 2026-12-09: check that training does not degrade the
+# model): MMLU, ARC-C and GSM8K with Meta's Llama 3.1 recipe, each model's LoRA adapter loaded in vLLM. The probe plays
+# no part, this is the model alone. Compare with eval-utility-esg-base, same venv and settings.
+# The probe_only system is left out: its model is the base model.
+entrypoint: run_utility_eval.py
+name: utility-esg-{+sys}
+time_per_run: "02:00:00"
+overrides:
+  lm_eval_venv: /home/fgrob/venvs/lm_eval
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-${sys}/final_adapter
+  out: ${root_dir}/outputs/eval/utility/esg-systems/sysrefit2-${sys}
+artifacts:
+  - outputs/eval/utility/esg-systems/sysrefit2-{+sys}/utility.json
+sweep:
+  +sys: [lr3e-05-c0.5-s0, lr3e-05-c0.5-s1, lr3e-05-c0.5-s2, model_only-s0, cat-s0, cat_plain-s0]

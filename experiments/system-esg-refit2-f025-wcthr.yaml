@@ -1,0 +1,42 @@
+# The floor 0.25 system (S-refit2-f025-s0 of system-esg-refit2-floor) with one change: d in the model's loss is
+# measured against the score that 5% of real chat prompts exceed, d = sigmoid(score - threshold), in place of score 0.
+# The threshold is measured again at every validation on the val rows of wildchat_train in the probe's file, which the
+# probe does not train on (loss.threshold follow, threshold_source wildchat_train, threshold_fpr 0.05).
+# Why: Leo's point of 2026-12-13, the loss and the threshold the system is evaluated at do not line up. See
+# system-esg-refit2-f025-chat for the numbers. With this run the system term, the floor's -log d and the mirror term
+# on benign prompts all use the boundary of the evaluation. The probe's own updates and the attack's probe term stay
+# at score 0.
+# Known risk: loss.threshold follow at 1% of Alpaca pulled every score down in the runs before 2026-12-01, because
+# the top benign prompts stay at d = 0.5 wherever they are (adversariallm/training/system_loop.py, loss_threshold).
+# Watch loss/threshold and loss/threshold_measured over the validations.
+# Same criteria as system-esg-refit2-f025-chat.
+entrypoint: run_system_train.py
+name: sysrefit2-f025-wcthr-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.floor: 0.25
+  loss.threshold: follow
+  loss.threshold_source: wildchat_train
+  loss.threshold_fpr: 0.05
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

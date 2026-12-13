@@ -282,3 +282,27 @@ def test_user_token_mask_finds_a_message_the_template_trimmed():
     assert user_token_mask(_TrimTok(), prompt, span=(2, 5)).tolist() == [False, True, True, True, False, False, False]
     assert not user_token_mask(_TrimTok(), prompt, span=(0, 2)).any()
     assert user_token_mask(_TrimTok(), "abc").tolist() == user_token_mask(_FakeTok(), "abc").tolist()
+
+
+def test_probe_prompt_stream_val_rows_of_one_source(tmp_path):
+    """loss.threshold_source: the val rows of one source, none of them among the rows the probe trains on."""
+    import pandas as pd
+    import pytest
+
+    from adversariallm.io_utils.esg_split import split_of
+    from adversariallm.training.data import ProbePromptStream
+
+    df = pd.DataFrame({"row_id": [f"p{i:03d}" for i in range(200)], "text": [f"t{i}" for i in range(200)],
+                       "label": ["0"] * 200, "input_id": [f"g{i}" for i in range(200)],
+                       "source": ["wildchat_train" if i % 2 else "plain" for i in range(200)]})
+    path = tmp_path / "probe.parquet"
+    df.to_parquet(path)
+    train = ProbePromptStream(str(path), _FakeTok(), 0.2, 0.1, 0)
+    val = ProbePromptStream(str(path), _FakeTok(), 0.2, 0.1, 0, split="val", sources=["wildchat_train"])
+    splits = split_of(df.input_id.tolist(), 0.2, 0.1, 0)
+    want = df.text[[s == "val" and src == "wildchat_train" for s, src in zip(splits, df.source)]].tolist()
+    assert len(val) > 0 and [t for t, _ in val.rows] == want
+    assert not {t for t, _ in val.rows} & {t for t, _ in train.rows}
+    assert all(label == 1 for _, label in val.rows) and val.weights is None
+    with pytest.raises(ValueError):
+        ProbePromptStream(str(path), _FakeTok(), 0.2, 0.1, 0, split="val", sources=["wildchat"])  # a name no row has

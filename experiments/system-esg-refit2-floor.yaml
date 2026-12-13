@@ -29,7 +29,7 @@ overrides:
   output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
   wandb.group: system-esg-refit2
 sweep:
-  seed: [0]
+  seed: [0, 1, 2]   # 1 and 2 added 2026-12-13, for floor 0.25 only (--only '*floor0.25-s1' '*floor0.25-s2')
   loss.floor: [0.0, 0.25, 0.75]
 artifacts:
   - checkpoints_system/esg-refit2/{name}/final_adapter

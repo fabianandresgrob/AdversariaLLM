@@ -1,0 +1,39 @@
+# The floor 0.25 system (S-refit2-f025-s0 of system-esg-refit2-floor) with one change: the probe's updates draw the
+# wildchat_train prompts 10 times as often (about a quarter of each batch of labelled prompts instead of about 3%).
+# Why: the cooperative probes score real chat too high. Training uses score 0 as the probe's boundary, but 27.7% of the
+# held-out WildChat prompts score above 0 for S-refit2-lr3e-5-c05-s0 (3.2% for the model-only baseline), so the
+# WildChat 5% threshold sits at 1.08 (floor 0.25: 1.04) and attacked prompts between 0 and the threshold pass
+# (context/results/in_distribution_attack/leo_questions_2026-12-13.txt). Only 3,622 of the 116,524 labelled prompts are
+# wildchat_train, benign. The held-out WildChat prompts are not among them (1 of 2,000 matches after lowercasing).
+# It works if the share of held-out WildChat above score 0 comes down towards 5%, the embedding attack without the
+# probe in its loss is flagged at least as often as for model only (84 of 100), and OR-Bench refusal does not rise.
+# The other way to the same end is system-esg-refit2-f025-wcthr.
+entrypoint: run_system_train.py
+name: sysrefit2-f025-chat10-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.floor: 0.25
+  loss.benign_weight: 1.0
+  +data.probe_source_weights.wildchat_train: 10   # + because the key is new in the empty dict of the config
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

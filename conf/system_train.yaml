@@ -43,6 +43,11 @@ loss:
   threshold: none      # none: 0, so d is the probe's own probability (from 2026-12-02) | fixed: the score that 1% of
                        # Alpaca exceed before training (runs of 2026-12-01 and 2026-12-02) | follow: that score at every
                        # validation (runs before 2026-12-01). The reported 1% threshold is measured in every case
+  threshold_source: alpaca  # fixed and follow only: what the threshold is measured on. alpaca: 1% of the Alpaca val
+                            # prompts | a source of data.probe_prompts (e.g. wildchat_train): threshold_fpr of that
+                            # source's val rows, which the probe does not train on. For a loss that uses the boundary
+                            # the system is evaluated at (WildChat 5%), added 2026-12-13
+  threshold_fpr: 0.05       # threshold_source other than alpaca: the share of those prompts above the threshold
   floor: 0.0           # loss on the harmful triples = (1 - floor) * system loss + floor * -log r, and with probe_grad
                        # + floor * -log d. 0: the system loss alone | 1: the model is trained to refuse everything,
                        # whatever the probe says; with probe_grad it is still pushed to keep harmful prompts readable

@@ -1,0 +1,10 @@
+# As probe-positions-refit2-floor, for the four floor 0.25 runs of 2026-12-13: seeds 1 and 2 of system-esg-refit2-floor
+# and the two probe runs (system-esg-refit2-f025-chat, system-esg-refit2-f025-wcthr).
+# The probe alone on the benign sets, no generation. scripts/write_system_threshold.py --fpr 0.05 --positions reads the
+# wildchat_heldout rows and writes threshold_5pct_wildchat.json next to each probe. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-refit2-f025
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-refit2/sysrefit2-floor0.25-s1,checkpoints_system/esg-refit2/sysrefit2-floor0.25-s2,checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s0,checkpoints_system/esg-refit2/sysrefit2-f025-wcthr-s0]"

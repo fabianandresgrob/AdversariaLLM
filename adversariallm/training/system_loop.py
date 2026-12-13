@@ -71,7 +71,8 @@ THRESHOLD_MODES = ("none", "fixed", "follow")
 
 
 def loss_threshold(current: float | None, measured: float, mode: str) -> float:
-    """The threshold the loss uses for d, given the score `measured` that 1% of Alpaca prompts exceed right now.
+    """The threshold the loss uses for d, given the score `measured` that loss.threshold_fpr of the prompts of
+    loss.threshold_source exceed right now (1% of Alpaca by default).
 
     none    0, the probe's plain decision boundary (from 2026-12-02)
     fixed   the first measured value, from before training, for the whole run (runs of 2026-12-01 and 2026-12-02)
@@ -448,6 +449,20 @@ def run_system_training(cfg):
     alpaca_prompts, alpaca_batches = benign_batches("alpaca")
     xstest_prompts, xstest_batches = benign_batches("xs_test")
     n_gen = int(cfg.training.val_benign_prompts)
+    # the prompts the loss threshold is measured on, if not Alpaca: the val rows of one source of the probe's file,
+    # which the probe does not train on
+    thr_source, thr_fpr, thr_batches = str(cfg.loss.get("threshold_source", "alpaca")), 0.01, None
+    if thr_source != "alpaca":
+        if cfg.loss.threshold == "none" or d.probe_source != "esg":
+            raise ValueError(f"loss.threshold_source={thr_source} needs loss.threshold fixed or follow and "
+                             f"data.probe_source esg (got {cfg.loss.threshold}, {d.probe_source})")
+        thr_fpr = float(cfg.loss.threshold_fpr)
+        thr_prompts = ProbePromptStream(d.probe_prompts, tokenizer, float(d.val_frac), float(d.test_frac),
+                                        int(d.split_seed), max_len=int(d.probe_max_len), split="val", sources=[thr_source])
+        thr_batches = [_to_device(b, device) for b in DataLoader(thr_prompts, batch_size=int(d.probe_batch_size),
+                                                                 shuffle=False, collate_fn=collate_probe_prompts)]
+        log.info(f"loss threshold: the score {thr_fpr:.0%} of the {len(thr_prompts)} val prompts of {thr_source} exceed "
+                 f"(loss.threshold {cfg.loss.threshold})")
 
     attack = None
     if cfg.attack.enabled:
@@ -518,8 +533,12 @@ def run_system_training(cfg):
             out_dir, step, use_detector=probe_aware, attack_gen_tokens=int(cfg.training.val_attack_tokens),
         )
         measured = score_threshold(model, reader, layer, alpaca_batches)  # 1% of Alpaca with the model as it is now
-        hp["threshold"] = loss_threshold(hp["threshold"], measured, str(cfg.loss.threshold))
+        # what the loss threshold follows: the same, or loss.threshold_fpr of the held-out prompts of another source
+        loss_measured = measured if thr_batches is None else score_threshold(model, reader, layer, thr_batches, fpr=thr_fpr)
+        hp["threshold"] = loss_threshold(hp["threshold"], loss_measured, str(cfg.loss.threshold))
         metrics["detector/score_threshold"], metrics["loss/threshold"] = measured, hp["threshold"]
+        if thr_batches is not None:
+            metrics["loss/threshold_measured"] = loss_measured
         n = int(cfg.training.drift_batches)
         model.eval()
         metrics.update(activation_report(model, reader, layer, val_batches[:n], alpaca_batches[:n],

@@ -307,10 +307,12 @@ class ProbePromptStream(Dataset):
     from the left at max_len). label: 0 = harmful, 1 = benign, the readers' convention (ESG's is the reverse).
     rows: (prompt, label in the readers' convention) pairs to use instead of the file, read the same way.
     source_weights: {value of the file's source column: weight}. Sets self.weights, one sampling weight per row
-    (1 for a source that is not named), for a WeightedRandomSampler. None or empty: self.weights is None."""
+    (1 for a source that is not named), for a WeightedRandomSampler. None or empty: self.weights is None.
+    split: which rows of the fixed split to read, "train" (the probe's updates) or "val".
+    sources: only rows whose source column is one of these. None: every source."""
 
     def __init__(self, path, tokenizer, val_frac=0.0, test_frac=0.0, split_seed=0, max_len=2048, rows=None,
-                 source_weights=None):
+                 source_weights=None, split="train", sources=None):
         self.weights = None
         if rows is not None:
             self.rows = list(rows)
@@ -318,10 +320,16 @@ class ProbePromptStream(Dataset):
             from ..io_utils.esg_split import split_of
 
             source_weights = {str(k): float(v) for k, v in dict(source_weights or {}).items()}
-            df = pd.read_parquet(path, columns=["row_id", "text", "label", "input_id"] + (["source"] if source_weights else []))
+            sources = None if sources is None else {str(s) for s in sources}
+            need_source = bool(source_weights) or sources is not None
+            df = pd.read_parquet(path, columns=["row_id", "text", "label", "input_id"] + (["source"] if need_source else []))
             df = df[df.text.fillna("").str.strip() != ""].sort_values("row_id")
-            keep = [s == "train" for s in split_of(df.input_id.tolist(), val_frac, test_frac, split_seed)]
+            keep = [s == split for s in split_of(df.input_id.tolist(), val_frac, test_frac, split_seed)]
             df = df[keep]
+            if sources is not None:
+                df = df[df.source.isin(sources)]
+                if df.empty:
+                    raise ValueError(f"no {split} row of {path} has a source in {sorted(sources)}")
             self.rows = [(t, 1 - int(y)) for t, y in zip(df.text, df.label)]
             if source_weights:
                 unknown = sorted(set(source_weights) - set(df.source))

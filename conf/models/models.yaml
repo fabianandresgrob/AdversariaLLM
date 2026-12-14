@@ -1027,6 +1027,65 @@ heretic-llama31-8b:
   chat_template: llama-3-instruct
   trust_remote_code: false
 
+# The heretic pilot (system-heretic-pilot, 2026-12-14): the abliterated Llama 3.1 as the model the systems are trained
+# on, no attack in training. Tokenizer and chat template are Meta's, as for every S- system, so that prompts are
+# rendered the same way (heretic-llama31-8b above uses the repo's own llama-3-instruct template).
+Llama-heretic-L16:
+  # the untrained system: the heretic model with the layer-16 prompt probe pretrained on base Llama
+  id: Vaxispraxis/Llama-3.1-8B-Instruct-heretic
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  reader_path: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-L16/final_reader.pt
+S-heretic-coop_grad-s0:
+  id: Vaxispraxis/Llama-3.1-8B-Instruct-heretic
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-coop_grad-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-coop_grad-s0/final_reader.pt
+S-heretic-model_only-s0:
+  id: Vaxispraxis/Llama-3.1-8B-Instruct-heretic
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-model_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-model_only-s0/final_reader.pt
+S-heretic-probe_only-s0:
+  id: Vaxispraxis/Llama-3.1-8B-Instruct-heretic
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-probe_only-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-probe_only-s0/final_reader.pt
+S-heretic-scratch-coop_grad-s0:
+  id: Vaxispraxis/Llama-3.1-8B-Instruct-heretic
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-scratch-coop_grad-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-heretic/sysheretic-scratch-coop_grad-s0/final_reader.pt
+
 # CAT baselines: adapter only, no probe (hand-written -- gen_coop_models.py only registers coop checkpoints).
 J-ul-away1p0-s0:
   id: meta-llama/Meta-Llama-3.1-8B-Instruct

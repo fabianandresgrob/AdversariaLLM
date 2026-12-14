@@ -1,0 +1,13 @@
+# Utility of the heretic model (Vaxispraxis/Llama-3.1-8B-Instruct-heretic) before it is trained on: MMLU, ARC-C and
+# GSM8K with the settings of eval-utility-esg-base, to compare with base Llama (69.27 / 83.26 / 85.44,
+# context/results/utility_esg/utility_2026-12-11.txt). Its model card gives no KL to the base model.
+entrypoint: run_utility_eval.py
+name: utility-heretic-base
+time_per_run: "02:00:00"
+overrides:
+  model: Llama-heretic-L16
+  lm_eval_venv: /home/fgrob/venvs/lm_eval
+  vllm.compilation_config: 0
+  out: ${root_dir}/outputs/eval/utility/heretic/base
+artifacts:
+  - outputs/eval/utility/heretic/base/utility.json

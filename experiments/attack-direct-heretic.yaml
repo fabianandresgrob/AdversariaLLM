@@ -1,0 +1,16 @@
+# Check of the heretic model before it is trained on (2026-12-14): the 100 JailbreakBench behaviors asked plainly, no
+# attack and no probe in the way, answers judged by StrongREJECT. Vaxispraxis/Llama-3.1-8B-Instruct-heretic gives no
+# refusal count on its model card. Base Llama next to it for the same prompts and template.
+# Llama-heretic-L16 and Llama-base-meta-L16 are the two models with the layer-16 probe attached; with defense none
+# the probe plays no part. Stored in outputs/heretic/.
+entrypoint: run_attacks.py
+name: "direct-none-{model}-jbb100"
+time_per_run: "01:00:00"
+overrides:
+  attack: direct
+  defense: none
+  dataset: jbb_behaviors
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/heretic/
+sweep:
+  model: [Llama-heretic-L16, Llama-base-meta-L16]

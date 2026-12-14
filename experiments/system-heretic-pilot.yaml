@@ -1,0 +1,41 @@
+# The cooperative loss on a model that does not refuse (meeting of 2026-12-09, decided 2026-12-14): the systems are
+# trained on the abliterated Llama 3.1 (Llama-heretic-L16) with no attack in training.
+# Why: in every run so far the base model already refuses much on its own, which hides how model and probe split the
+# work. Here the model starts without refusal. The pretrained probe scores most clean harmful prompts high, so the
+# system loss is small there and pushes the model only on the prompts the probe misses.
+# What to look for: on held-out harmful prompts the cooperative model refuses those with a low probe score and
+# answers those with a high one, while the model-only run refuses all alike. And at equal harmful answers let through,
+# the cooperative system refuses fewer benign prompts.
+# Settings are those of S-refit2-f025-s0 (system-esg-refit2-floor, floor 0.25) with two changes: the model and
+# attack.enabled false. So also no attacked benign prompts for the probe. The harmful answers of the triples are base
+# Llama's, not the heretic model's own (on-policy triples for the whole ESG set come after this pilot).
+# The KL term holds the benign answers to those of the model without the adapter, here the heretic model.
+# Without the attack all arms are expected to be weak against Claudini and the embedding attack. Compare the arms.
+# Three arms: coop_grad (the cooperative loss), model_only, probe_only. Probe: the layer-16 probe pretrained on base Llama.
+entrypoint: run_system_train.py
+name: sysheretic-{+arm}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  model: Llama-heretic-L16
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  loss.floor: 0.25
+  loss.benign_weight: 1.0
+  attack.enabled: false
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 0
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-heretic
+  wandb.group: system-heretic-pilot
+sweep:
+  seed: [0]
+  +arm: [coop_grad, model_only, probe_only]
+artifacts:
+  - checkpoints_system/esg-heretic/{name}/final_adapter
+  - checkpoints_system/esg-heretic/{name}/final_reader.pt
+  - checkpoints_system/esg-heretic/{name}/threshold_1pct.json

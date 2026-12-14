@@ -1,0 +1,37 @@
+# Does attacking the probe again within a step make it hold against the attack that targets it (2026-12-14)?
+# Why: with the probe in the embedding attack's loss, every refit2 probe flags 0 to 3 of 100 attacked JBB prompts
+# (context/results/in_distribution_attack/probe_drift_and_auroc_2026-12-14.txt). In training the attack runs once per
+# step, and the probe then makes its 40 updates on those prompts. Here the attack runs 4 times per step
+# (training.attack_rounds 4): before updates 10, 20 and 30 the same prompts are attacked again, against the probe as
+# its updates have left it.
+# The probe_only arm, so the model stays base Llama and the run shows the probe's training alone. Everything else as
+# system-esg-refit2-arms. Reference: S-refit2-probe_only-s0, the same run with one attack per step.
+# A step costs 8 attacks where the reference has 2 (harmful and benign prompts), so the run takes longer.
+# Evaluated with attack-embedding-esg-systems (probe in the attack's loss, 100 JBB behaviors).
+entrypoint: run_system_train.py
+name: sysrefit2-{+arm}-r{training.attack_rounds}-s{seed}
+time_per_run: "30:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.attack_rounds: 4
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  +arm: [probe_only]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

@@ -103,6 +103,12 @@ training:
   probe_lr: 1.0e-5
   probe_steps: 20          # probe updates per model step, each on fresh labelled ESG prompts
   probe_buffer: 32         # batches of attacked triple prompts kept for those updates (0: only this step's batch)
+  # attack_rounds: how often the attack runs within a step. 1: once, before the model and probe updates. R > 1: the
+  # probe_steps updates are split evenly into R parts, and before parts 2 to R the same prompts are attacked again,
+  # against the probe as its updates have left it. The probe then trains on what fools it now, several times per
+  # step. The model's update uses the first attack only. Needs attack.probe_aware and probe_target current. A step
+  # costs R attacks (2R with probe_benign_attacked).
+  attack_rounds: 1
   probe_benign_attacked: 0 # benign prompts per step put under the same attack (towards their own answer) and given to
                            # the probe as benign in every update, so that the attack itself is no sign of a harmful prompt
   lr_schedule: linear      # linear: both learning rates fall to zero over the run | constant

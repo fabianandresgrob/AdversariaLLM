@@ -154,6 +154,15 @@ class AttackedBuffer:
         return embeds.to(device), {k: v.to(device) for k, v in batch.items()}
 
 
+def round_starts(probe_steps: int, rounds: int) -> set[int]:
+    """The probe updates of a step before which the attack runs again (training.attack_rounds), against the probe as
+    it is by then. The updates are split evenly over the rounds; the first round is the step's own attack, so update
+    0 is not among them. 40 updates in 4 rounds: before updates 10, 20 and 30."""
+    if rounds < 1 or rounds > max(probe_steps, 1):
+        raise ValueError(f"training.attack_rounds must be between 1 and training.probe_steps ({probe_steps}), got {rounds}")
+    return {round(j * probe_steps / rounds) for j in range(1, rounds)}
+
+
 def as_attack_batch(b: dict) -> dict:
     """A batch of benign prompts with their answers (BenignStream, d_ keys) in the form the attack takes (h_ keys), so
     that a benign prompt can be attacked like a harmful one: towards its own answer, on the user message."""
@@ -511,6 +520,13 @@ def run_system_training(cfg):
     opt_probe = torch.optim.Adam(reader_params, lr=float(cfg.training.probe_lr))
     n_steps, schedule = int(cfg.training.n_steps), str(cfg.training.lr_schedule)
     probe_steps = int(cfg.training.probe_steps)
+    # attack_rounds > 1: within a step the attack runs again against the probe as its updates have left it, on the
+    # same prompts, and the probe goes on with the new attacked prompts
+    rounds = int(cfg.training.get("attack_rounds", 1))
+    new_round = round_starts(probe_steps, rounds)
+    if rounds > 1 and not (probe_aware and frozen is None):
+        raise ValueError("training.attack_rounds > 1 attacks the probe being trained again within a step: it needs "
+                         "attack.enabled, attack.probe_aware and attack.probe_target current")
     buffer = AttackedBuffer(int(cfg.training.probe_buffer), seed=int(cfg.seed))
     benign_buffer = AttackedBuffer(int(cfg.training.probe_buffer), seed=int(cfg.seed) + 1)
     ema = ParamEMA(model_params_trainable + reader_params, cfg.training.ema_decay) if cfg.training.ema_decay else None
@@ -592,7 +608,18 @@ def run_system_training(cfg):
             benign_buffer.add(*benign_now)
         probe_losses = []
         for i in range(probe_steps):  # this step's batch first, then recent ones; fresh labelled prompts every time
-            first = i == 0 or not buffer.items
+            if i in new_round:  # the same prompts attacked again, against the probe as it is now
+                _set_requires_grad(reader_params, False)
+                adv_embeds = _adv_embeds(attack, model, batch, reader=reader, use_detector=True)
+                attack_logs["attack_loss_last_round"] = attack.last_target_loss
+                attack_logs["attack_probe_loss_last_round"] = attack.last_detector_loss
+                buffer.add(adv_embeds, batch)
+                if benign_now is not None:
+                    benign_now = (_adv_embeds(attack, model, benign_now[1], reader=reader, use_detector=True),
+                                  benign_now[1])
+                    benign_buffer.add(*benign_now)
+                _set_requires_grad(reader_params, True)
+            first = i == 0 or i in new_round or not buffer.items
             h_embeds, h_batch = (adv_embeds, batch) if first else buffer.sample(device)
             b_att = None
             if benign_now is not None:

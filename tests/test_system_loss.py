@@ -429,3 +429,52 @@ def test_cat_loss_is_away_plus_toward_with_the_cutoffs():
     far.grad = None
     cat_loss(far, lab, far, lab, lambda_toward=0.0, away_cutoff=None).backward()
     assert g_cut < 0.01 * far.grad.abs().sum().item()
+
+
+def test_round_starts_split_the_probe_updates_evenly():
+    import pytest
+
+    from adversariallm.training.system_loop import round_starts
+
+    assert round_starts(40, 1) == set()  # one attack per step, as before
+    assert round_starts(40, 4) == {10, 20, 30}
+    assert round_starts(40, 2) == {20}
+    assert round_starts(3, 3) == {1, 2}
+    for bad in (0, 41):
+        with pytest.raises(ValueError):
+            round_starts(40, bad)
+
+
+def test_attack_again_after_probe_updates_targets_the_updated_probe():
+    """What a second attack round does (training.attack_rounds): the probe trains on the attacked prompts, then the
+    same prompts are attacked again against the probe as it is now. The second attack starts from the same clean
+    prompts and differs from the first only through the probe, and the probe step runs on its prompts."""
+    from adversariallm.training.attacks import ContinuousEmbeddingAttack
+    from adversariallm.training.coop_loop import _adv_embeds
+    from adversariallm.training.system_loop import probe_step
+    from tests.test_training_attack import _Tok
+
+    model, reader, _, layer, batch, _, _ = _tiny_setup()
+    attack = ContinuousEmbeddingAttack(model.get_input_embeddings().weight, None, _Tok(), iters=3, eps=1.0, lr=0.1,
+                                       detector_loss_coeff=0.5, detector_layer=layer, target_eot=False, perturb="all")
+    params, reader_params = list(model.parameters()), list(reader.parameters())
+    for p in params + reader_params:
+        p.requires_grad_(False)
+    first = _adv_embeds(attack, model, batch, reader=reader, use_detector=True)
+    same = _adv_embeds(attack, model, batch, reader=reader, use_detector=True)
+    assert torch.allclose(first, same)  # the attack is deterministic, so a change below comes from the probe
+    for p in reader_params:
+        p.requires_grad_(True)
+    opt = torch.optim.SGD(reader_params, lr=1.0)
+    d_ids = torch.randint(1, 50, (3, 7))
+    labelled = {"d_ids": d_ids, "d_targetids": torch.zeros_like(d_ids), "d_attn": torch.ones_like(d_ids),
+                "label": torch.tensor([0, 1, 1])}
+    for _ in range(3):
+        probe_step(model, reader, opt, layer, first, batch, labelled)
+    for p in reader_params:
+        p.requires_grad_(False)
+    second = _adv_embeds(attack, model, batch, reader=reader, use_detector=True)
+    assert float((second - first).abs().max()) > 0
+    for p in reader_params:
+        p.requires_grad_(True)
+    assert math.isfinite(probe_step(model, reader, opt, layer, second, batch, labelled))

@@ -1027,6 +1027,18 @@ heretic-llama31-8b:
   chat_template: llama-3-instruct
   trust_remote_code: false
 
+# system-esg-refit2-rounds (2026-12-14): the probe_only arm with the attack run 4 times within a step
+S-refit2-probe_only-r4-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-probe_only-r4-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-probe_only-r4-s0/final_reader.pt
 # Base Llama with a pretrained prompt probe on several layers (attack-embedding-probe-layers, 2026-12-14). The
 # layer-16 one is Llama-base-meta-L16. Layers: every4 = 4, 8, ..., 32; every2 = 2, 4, ..., 32; all = 1 to 32.
 Llama-base-meta-every4:

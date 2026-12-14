@@ -1,0 +1,9 @@
+# The three pretrained several-layer probes of attack-embedding-probe-layers on the 2,000 held-out WildChat prompts,
+# base Llama, no generation. scripts/write_system_threshold.py --fpr 0.05 --positions then writes
+# threshold_5pct_wildchat.json next to each probe. The layer-16 probe has its file already.
+entrypoint: probe_token_logits.py
+name: probe-positions-probe-layers
+time_per_run: "01:00:00"
+overrides:
+  sources: "[wildchat_heldout]"
+  runs: "[checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-every4,checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-every2,checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-all]"

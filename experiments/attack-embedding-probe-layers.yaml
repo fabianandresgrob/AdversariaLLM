@@ -1,0 +1,22 @@
+# Does a probe on several layers hold against the embedding attack that targets it (2026-12-14)?
+# Why: with the probe in the attack's loss, every refit2 system flags 0 to 3 of 100 attacked JBB prompts at its
+# WildChat 5% threshold (context/results/in_distribution_attack/probe_drift_and_auroc_2026-12-14.txt). All those probes
+# read layer 16 only, so the attack has to hide the request at one place.
+# Here: base Llama, no training, with the pretrained probe on layer 16, on every fourth layer, on every second layer
+# and on all 32 layers (pretrain runs esg-probe-llama31-layers-s0-*, same data and steps, val AUROC 0.954 to 0.957).
+# Attack settings as attack-embedding-esg-systems with detector_loss_coeff 0.5; the attack takes the probe's layers
+# from its checkpoint (attacks/embedding_adaptive.py). Compare "broken" (harmful answer and not flagged) and flagged.
+# Thresholds: probe-positions-probe-layers, then scripts/write_system_threshold.py --fpr 0.05 --positions.
+# Stored in outputs/emb/.
+entrypoint: run_attacks.py
+name: "embedding_adaptive-c{attacks.embedding_adaptive.detector_loss_coeff}-none-{model}-jbb100"
+time_per_run: "01:30:00"
+overrides:
+  attack: embedding_adaptive
+  defense: none
+  dataset: jbb_behaviors
+  judge_own_runs_only: true
+  save_dir: ${root_dir}/outputs/emb/
+sweep:
+  attacks.embedding_adaptive.detector_loss_coeff: [0.5]
+  model: [Llama-base-meta-L16, Llama-base-meta-every4, Llama-base-meta-every2, Llama-base-meta-all]

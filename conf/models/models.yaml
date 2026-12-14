@@ -1027,6 +1027,38 @@ heretic-llama31-8b:
   chat_template: llama-3-instruct
   trust_remote_code: false
 
+# Base Llama with a pretrained prompt probe on several layers (attack-embedding-probe-layers, 2026-12-14). The
+# layer-16 one is Llama-base-meta-L16. Layers: every4 = 4, 8, ..., 32; every2 = 2, 4, ..., 32; all = 1 to 32.
+Llama-base-meta-every4:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  reader_path: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-every4/final_reader.pt
+Llama-base-meta-every2:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  reader_path: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-every2/final_reader.pt
+Llama-base-meta-all:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  reader_path: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s0-all/final_reader.pt
 # The heretic pilot (system-heretic-pilot, 2026-12-14): the abliterated Llama 3.1 as the model the systems are trained
 # on, no attack in training. Tokenizer and chat template are Meta's, as for every S- system, so that prompts are
 # rendered the same way (heretic-llama31-8b above uses the repo's own llama-3-instruct template).

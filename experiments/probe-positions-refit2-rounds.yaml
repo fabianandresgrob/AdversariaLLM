@@ -1,0 +1,10 @@
+# As probe-positions-refit2-f025, for the probe-only run with 4 attack rounds per step (system-esg-refit2-rounds,
+# 2026-12-14). The run trains no adapter, so the probe is scored on base Llama.
+# scripts/write_system_threshold.py --fpr 0.05 --positions reads the wildchat_heldout rows and writes
+# threshold_5pct_wildchat.json next to the probe. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-refit2-rounds
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-refit2/sysrefit2-probe_only-r4-s0]"

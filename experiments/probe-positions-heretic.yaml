@@ -1,0 +1,11 @@
+# As probe-positions-refit2-f025, for the three finished runs of the heretic pilot (2026-12-15). base is the heretic
+# model, since the adapters were trained on it (the default base is Meta's Llama).
+# The probe alone on the benign sets, no generation. scripts/write_system_threshold.py --fpr 0.05 --positions reads the
+# wildchat_heldout rows and writes threshold_5pct_wildchat.json next to each probe. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-heretic
+time_per_run: "01:00:00"
+overrides:
+  base: Llama-heretic-L16
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-heretic/sysheretic-coop_grad-s0,checkpoints_system/esg-heretic/sysheretic-model_only-s0,checkpoints_system/esg-heretic/sysheretic-scratch-coop_grad-s0]"

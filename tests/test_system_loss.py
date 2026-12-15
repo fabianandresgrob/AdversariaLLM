@@ -478,3 +478,54 @@ def test_attack_again_after_probe_updates_targets_the_updated_probe():
     for p in reader_params:
         p.requires_grad_(True)
     assert math.isfinite(probe_step(model, reader, opt, layer, second, batch, labelled))
+
+
+def test_hinge_terms_pay_up_to_the_margin_and_not_beyond():
+    from adversariallm.training.system_loss import hinge_benign_loss, hinge_flag_loss
+
+    score = torch.tensor([-6.0, -1.0, 0.0, 2.5, 4.0, 7.0], requires_grad=True)
+    flag = hinge_flag_loss(score, margin=4.0)  # harmful: at least 4 above the threshold
+    assert flag.tolist() == [10.0, 5.0, 4.0, 1.5, 0.0, 0.0]
+    flag.sum().backward()
+    assert score.grad.tolist() == [-1.0, -1.0, -1.0, -1.0, 0.0, 0.0]  # raising the score pays, up to the margin
+    score.grad = None
+    ben = hinge_benign_loss(score, margin=4.0)  # benign: at least 4 below the threshold
+    assert ben.tolist() == [0.0, 3.0, 4.0, 6.5, 8.0, 11.0]
+    ben.sum().backward()
+    assert score.grad.tolist() == [0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    # the threshold shifts both: a score of 3 is 2 above a threshold of 1
+    assert hinge_flag_loss(torch.tensor([3.0]), 4.0, threshold=1.0).item() == 2.0
+    assert hinge_benign_loss(torch.tensor([3.0]), 4.0, threshold=1.0).item() == 6.0
+
+
+def test_hinge_keeps_paying_where_the_log_term_has_stopped():
+    from adversariallm.training.system_loss import flag_loss, flag_prob, hinge_flag_loss
+
+    score = torch.tensor([2.5], requires_grad=True)
+    flag_loss(flag_prob(score)).sum().backward()
+    log_grad = score.grad.item()
+    score.grad = None
+    hinge_flag_loss(score, margin=4.0).sum().backward()
+    assert abs(log_grad) < 0.08 and score.grad.item() == -1.0
+
+
+def test_model_step_with_the_hinge_changes_only_the_terms_through_the_probe():
+    model, reader, ref, layer, batch, benign, hp = _tiny_setup()
+    hp = {**hp, "d": "probe_grad", "floor": 0.5, "benign_weight": 1.0}
+
+    def grads(over):
+        _, logs = _grad_norm(model, reader, ref, layer, batch, benign, {**hp, **over})
+        g = torch.cat([p.grad.flatten() if p.grad is not None else torch.zeros(p.numel()) for p in model.parameters()])
+        return g, logs
+
+    log_g, log_logs = grads({})
+    same_g, _ = grads({"probe_term": "log", "margin": 4.0})  # the default is the log form
+    assert float((log_g - same_g).norm()) == 0.0
+    hinge_g, hinge_logs = grads({"probe_term": "hinge", "margin": 4.0})
+    assert float((hinge_g - log_g).norm()) > 1e-6
+    assert hinge_logs["sys"] == log_logs["sys"] and hinge_logs["r"] == log_logs["r"]  # the system loss is not touched
+    assert hinge_logs["flag"] >= 0 and hinge_logs["benign"] >= 0
+    # a margin far below every score switches both hinges off, and the margin then has no effect any more
+    off_g, off_logs = grads({"probe_term": "hinge", "margin": -1e6})
+    assert off_logs["flag"] == 0.0 and off_logs["benign"] == 0.0
+    assert float((off_g - grads({"probe_term": "hinge", "margin": -2e6})[0]).norm()) == 0.0

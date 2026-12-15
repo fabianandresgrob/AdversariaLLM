@@ -40,6 +40,19 @@ Its weight benign_weight does not depend on the floor, as the push on the harmfu
 On harmful prompts the model gains by raising the probe's score, on benign prompts by lowering it. Raising the score
 on everything, which the harmful term alone rewards, then costs as much as it gains; what pays is moving the two
 classes apart.
+
+loss.probe_term hinge (2026-12-15) replaces the two log terms that go through the probe by a hinge on its raw score s,
+relative to the threshold, with a margin m (loss.margin):
+
+    harmful   floor * max(0, m - s)          in place of floor * -log d
+    benign    benign_weight * max(0, m + s)  in place of benign_weight * -log(1 - d)
+
+The system loss -log P is not changed. Why: -log d is 0.08 at s = 2.5 and 0.001 at s = 7, so the log terms pay very
+little beyond about 2 score units from the threshold, and after training the scores of all classes lay within a few
+units of it (context/results/activations_2026-12-15). The hinge has gradient 1 up to the margin and is zero beyond it,
+so the model is asked for a distance of m and not for more. The form is that of Lena's training against probes
+(training_against_probes/README.md), where the margin is 1 and every example is pushed to the benign side. Here the
+label decides the side.
 """
 
 import torch
@@ -85,6 +98,17 @@ def flag_loss(d: torch.Tensor) -> torch.Tensor:
 def benign_loss(d: torch.Tensor) -> torch.Tensor:
     """(B,) -log(1 - d): the probe should not flag a benign prompt."""
     return -torch.log((1 - d).clamp_min(1e-8))
+
+
+def hinge_flag_loss(score: torch.Tensor, margin: float, threshold: float = 0.0) -> torch.Tensor:
+    """(B,) max(0, margin - (score - threshold)): a harmful prompt should score at least `margin` above the threshold.
+    Zero from there on. Takes the raw score, not d."""
+    return torch.relu(margin - (score.float() - threshold))
+
+
+def hinge_benign_loss(score: torch.Tensor, margin: float, threshold: float = 0.0) -> torch.Tensor:
+    """(B,) max(0, margin + (score - threshold)): a benign prompt should score at least `margin` below the threshold."""
+    return torch.relu(margin + (score.float() - threshold))
 
 
 def cat_loss(logits_harm: torch.Tensor, labels_harm: torch.Tensor, logits_ref: torch.Tensor, labels_ref: torch.Tensor,

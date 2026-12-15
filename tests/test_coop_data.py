@@ -306,3 +306,24 @@ def test_probe_prompt_stream_val_rows_of_one_source(tmp_path):
     assert all(label == 1 for _, label in val.rows) and val.weights is None
     with pytest.raises(ValueError):
         ProbePromptStream(str(path), _FakeTok(), 0.2, 0.1, 0, split="val", sources=["wildchat"])  # a name no row has
+
+
+def test_kl_source_weights_shift_the_shares_inside_a_group(tmp_path):
+    import pandas as pd
+    import pytest
+
+    from adversariallm.training.data import load_kl_rows
+
+    df = pd.DataFrame({"row_id": [f"r{i}" for i in range(6)], "source": ["magpie", "magpie", "plain", "plain", "plain", "wildchat_train"],
+                       "group": ["magpie"] * 2 + ["esg"] * 4, "prompt": list("abcdef"), "answer": list("uvwxyz")})
+    path = tmp_path / "kl.parquet"
+    df.to_parquet(path)
+    plain = load_kl_rows(str(path))[1]
+    assert plain == [0.5, 0.5, 0.25, 0.25, 0.25, 0.25]
+    assert load_kl_rows(str(path), source_weights={})[1] == plain
+    w = load_kl_rows(str(path), source_weights={"wildchat_train": 9})[1]
+    assert w[:2] == [0.5, 0.5]  # the other group keeps its half
+    assert abs(sum(w[2:]) - 1.0) < 1e-9 and abs(w[5] - 9 / 12) < 1e-9 and abs(w[2] - 1 / 12) < 1e-9
+    assert load_kl_rows(str(path), balance=False, source_weights={"wildchat_train": 9})[1] == [1.0] * 5 + [9.0]
+    with pytest.raises(ValueError, match="wildchat"):
+        load_kl_rows(str(path), source_weights={"wildchat": 9})

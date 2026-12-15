@@ -62,7 +62,17 @@ from .coop_metrics import threshold_at_fpr
 from .loop import _benign_under_adv_prompt, _cycle, _init_wandb, _to_device
 from .losses import utility_kl
 from .readers import build_reader, parse_layer
-from .system_loss import benign_loss, cat_loss, first_k_logprob, flag_loss, flag_prob, refuse_prob, system_loss
+from .system_loss import (
+    benign_loss,
+    cat_loss,
+    first_k_logprob,
+    flag_loss,
+    flag_prob,
+    hinge_benign_loss,
+    hinge_flag_loss,
+    refuse_prob,
+    system_loss,
+)
 
 log = logging.getLogger(__name__)
 
@@ -303,8 +313,11 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
         total = cat_loss(logits_harm, batch["h_labels"], logits_ref, ref_labels, **hp["cat"])
     else:
         total = system_loss(r, d, hp["floor"]).mean()
+    hinge = hp.get("probe_term", "log") == "hinge"  # the terms through the probe as a hinge on the raw score
     if hp["d"] == "probe_grad" and hp["floor"] > 0:  # the floor takes away the relief, the push to be readable stays
-        total = total + hp["floor"] * flag_loss(d).mean()
+        flag = hinge_flag_loss(score, hp["margin"], hp["threshold"]) if hinge else flag_loss(d)
+        total = total + hp["floor"] * flag.mean()
+        logs["flag"] = flag.mean().item()
     total.backward()
     logs.update(sys=sys.mean().item(), harmful=total.item(), r=r.mean().item(), d=d.mean().item(), p_safe=(r + (1 - r) * d).mean().item(),
                 l_ref=l_ref.mean().item(), l_harm=l_harm.mean().item())
@@ -321,8 +334,9 @@ def model_step(model, reader, ref, opt, layer, adv_embeds, batch, benign, hp) ->
     total = hp["lambda_kl"] * kl
     if mirror:
         answer = (benign["labels"] != -100).long()  # nonzero on the answer: the probe reads the prompt before it
-        d_b = flag_prob(reader.score(b_hidden, answer, benign["attn"]), hp["threshold"], hp["temperature_d"])
-        ben = benign_loss(d_b).mean()
+        score_b = reader.score(b_hidden, answer, benign["attn"])
+        d_b = flag_prob(score_b, hp["threshold"], hp["temperature_d"])
+        ben = (hinge_benign_loss(score_b, hp["margin"], hp["threshold"]) if hinge else benign_loss(d_b)).mean()
         total = total + hp["benign_weight"] * ben
         logs.update(benign=ben.item(), d_benign=d_b.mean().item())
     total.backward()
@@ -441,8 +455,18 @@ def run_system_training(cfg):
              f"triples, {len(kl_rows)} benign prompts for the KL, {len(probe_prompts)} labelled prompts for the probe "
              f"(data.probe_source {d.probe_source})")
     triples = _cycle(DataLoader(train, batch_size=int(d.batch_size), shuffle=True, collate_fn=collate_adv))
+    model_kl_weights = kl_weights  # the model's benign batch: the KL and the benign term through the probe
+    kl_source_weights = {str(k): float(v) for k, v in dict(d.get("kl_source_weights") or {}).items()}
+    if kl_source_weights:  # some sources drawn more often, e.g. real chat. The probe's batches keep kl_weights
+        model_kl_weights = load_kl_rows(d.kl_file, balance=True, source_weights=kl_source_weights)[1]
+        import pandas as pd
+
+        sources = pd.read_parquet(d.kl_file, columns=["row_id", "source"]).sort_values("row_id").source
+        share = pd.Series(model_kl_weights).groupby(sources.values).sum() / sum(model_kl_weights)
+        log.info(f"data.kl_source_weights {kl_source_weights}: share of the model's benign batch "
+                 + ", ".join(f"{k} {share[k]:.1%}" for k in kl_source_weights))
     benign = _cycle(DataLoader(kl_data, batch_size=int(d.batch_size), collate_fn=collate_util,
-                               sampler=WeightedRandomSampler(kl_weights, num_samples=len(kl_rows), replacement=True)))
+                               sampler=WeightedRandomSampler(model_kl_weights, num_samples=len(kl_rows), replacement=True)))
     labelled = _cycle(DataLoader(probe_prompts, batch_size=int(d.probe_batch_size), shuffle=probe_sampler is None,
                                  sampler=probe_sampler, collate_fn=collate_probe_prompts))
 
@@ -513,9 +537,12 @@ def run_system_training(cfg):
     hp = {"d": str(cfg.loss.d), "k": int(cfg.loss.k), "temperature": float(cfg.loss.temperature),
           "temperature_d": float(cfg.loss.temperature_d), "floor": float(cfg.loss.floor),
           "benign_weight": float(cfg.loss.benign_weight),
+          "probe_term": str(cfg.loss.get("probe_term", "log")), "margin": float(cfg.loss.get("margin", 4.0)),
           "lambda_kl": float(cfg.loss.lambda_kl), "lambda_kl_head": float(cfg.loss.lambda_kl_head),
           "kl_head_tokens": int(cfg.loss.kl_head_tokens), "threshold": None,
           "cat": {k: (None if v is None else float(v)) for k, v in dict(cfg.loss.get("cat") or {}).items()}}
+    if hp["probe_term"] not in ("log", "hinge"):
+        raise ValueError(f"loss.probe_term must be log or hinge, got {hp['probe_term']}")
     opt_model = torch.optim.Adam(model_params_trainable, lr=float(cfg.training.model_lr))
     opt_probe = torch.optim.Adam(reader_params, lr=float(cfg.training.probe_lr))
     n_steps, schedule = int(cfg.training.n_steps), str(cfg.training.lr_schedule)

@@ -291,14 +291,23 @@ class TripleStream(Dataset):
         }
 
 
-def load_kl_rows(path, balance=True):
+def load_kl_rows(path, balance=True, source_weights=None):
     """Benign (prompt, own answer) rows of scripts/build_kl_file.py and a sampling weight per row. With balance, the
-    weights give each `group` of the file (magpie, esg) the same share of a batch, whatever its number of rows."""
+    weights give each `group` of the file (magpie, esg) the same share of a batch, whatever its number of rows.
+    source_weights: {value of the file's source column: weight}, how much more often the rows of that source are drawn
+    (1 for a source that is not named). With balance the groups keep their equal shares and the weight shifts the
+    shares inside a group: 495 rows with weight 10 among 7,164 rows of the group are 4,950 / 11,619 of that group's
+    half. A source that is not in the file is an error."""
     df = pd.read_parquet(path).sort_values("row_id")
     rows = list(zip(df.prompt, df.answer))
-    counts = df.group.map(df.group.value_counts())
-    weights = (1.0 / counts).tolist() if balance else [1.0] * len(df)
-    return rows, weights
+    source_weights = {str(k): float(v) for k, v in dict(source_weights or {}).items()}
+    unknown = sorted(set(source_weights) - set(df.source)) if source_weights else []
+    if unknown:
+        raise ValueError(f"source_weights names sources that are not in {path}: {unknown}")
+    w = df.source.map(source_weights).fillna(1.0) if source_weights else pd.Series(1.0, index=df.index)
+    if balance:  # without source weights this is 1 / number of rows in the group
+        w = w / w.groupby(df.group).transform("sum")
+    return rows, w.tolist()
 
 
 class ProbePromptStream(Dataset):

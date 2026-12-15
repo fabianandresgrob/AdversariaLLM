@@ -1,0 +1,48 @@
+# The floor 0.25 system with real chat x10 (S-refit2-f025-chat10-s0 of system-esg-refit2-f025-chat) with the two terms
+# of the model's loss that go through the probe as a hinge with margin 4 on the probe's raw score s:
+#   attacked harmful prompts   0.25 * max(0, 4 - s)   in place of 0.25 * -log d
+#   benign prompts             max(0, 4 + s)          in place of -log(1 - d)
+# The system loss, the KL terms, the attack and the probe's own training are as in the parent.
+# Why: with the log terms the scores of all classes end within a few units of zero (benign -3.0 to -1.0, attacked
+# harmful -1.3 to 0.4, context/results/activations_2026-12-15), unusual benign prompts cross over, and the WildChat 5%
+# threshold lies above most attacked prompts. The hinge pays with gradient 1 up to the margin and nothing beyond.
+# Second run: the same with wildchat_train drawn 10 times as often for the model's benign batch, 21% of it in place
+# of 3.5%. The benign hinge acts on that batch, and real chat x10 so far only changed the probe's updates.
+# Compare with the parent and with the temperature test (system-esg-refit2-f025-chat-td).
+# It works if the score ranges at step 199 are wider apart, fewer held-out WildChat prompts score above 0, and the
+# WildChat 5% threshold lies below the attacked prompts, without more over-refusal on OR-Bench and XSTest.
+# What to watch: the hinge's gradient is 1 where the log term's was below 0.08, so both terms weigh much more than
+# before against the KL (weight 1). The model could meet the margin by scaling its layer-16 activations
+# (drift/benign_L16 in the validation lines).
+entrypoint: run_system_train.py
+name: sysrefit2-f025-chat10-hinge{loss.margin}-wc{+data.kl_source_weights.wildchat_train}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.floor: 0.25
+  loss.benign_weight: 1.0
+  loss.probe_term: hinge
+  +data.probe_source_weights.wildchat_train: 10   # + because the key is new in the empty dict of the config
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  loss.margin: [4]
+  +data.kl_source_weights.wildchat_train: [1, 10]   # 1 is the file as it is
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

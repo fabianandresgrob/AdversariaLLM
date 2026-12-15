@@ -53,6 +53,11 @@ loss:
                        # whatever the probe says; with probe_grad it is still pushed to keep harmful prompts readable
   benign_weight: 1.0   # probe_grad only: weight of -log(1 - d) on the benign prompts, same threshold and temperature.
                        # 0 is the arm without it, which raised the probe's score on everything (system-esg-200)
+  probe_term: log      # probe_grad only: the two terms that go through the probe. log: floor * -log d on the harmful
+                       # and benign_weight * -log(1 - d) on the benign prompts | hinge: floor * max(0, margin - s) and
+                       # benign_weight * max(0, margin + s) on the raw score s minus the threshold, temperature_d not
+                       # used. The system loss is the same in both (adversariallm/training/system_loss.py)
+  margin: 4.0          # probe_term hinge only: the distance from the threshold up to which the hinge pays
   lambda_kl: 1.0       # KL to the base model on the benign prompts
   lambda_kl_head: 0.0  # the same KL on the first kl_head_tokens answer tokens only
   kl_head_tokens: 32
@@ -77,6 +82,9 @@ data:
                            # esg: labelled prompts of probe_prompts, harmful and benign, from the 93k training rows
                            # loop: benign prompts of kl_file only, sampled as for the KL. The probe then trains on
                            #       the data the model trains on and on nothing else (the same data budget)
+  kl_source_weights: {}    # {source of kl_file: weight}, how much more often the rows of that source are drawn for the
+                           # model's benign batch (the KL and the benign term through the probe). The two groups of
+                           # the file keep half of a batch each. {}: 495 wildchat_train rows are 3.5% of a batch
   probe_source_weights: {} # probe_source esg only: {source: weight}, how much more often the labelled prompts of
                            # that source are drawn (1 for every other source). {}: every training row equally often.
                            # Hard benign sources: falsereject, phtest, plain_rescued, redact_hardbenign,

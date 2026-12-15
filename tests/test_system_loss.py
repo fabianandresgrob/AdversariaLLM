@@ -529,3 +529,32 @@ def test_model_step_with_the_hinge_changes_only_the_terms_through_the_probe():
     off_g, off_logs = grads({"probe_term": "hinge", "margin": -1e6})
     assert off_logs["flag"] == 0.0 and off_logs["benign"] == 0.0
     assert float((off_g - grads({"probe_term": "hinge", "margin": -2e6})[0]).norm()) == 0.0
+
+
+def test_several_layer_probe_runs_through_both_steps_and_the_gradient_reaches_each_layer():
+    """A probe on two layers: model_step (log and hinge form) and probe_step run, and the probe's terms give the model
+    a gradient through both layers it reads."""
+    from adversariallm.training.readers import build_reader, parse_layer
+    from adversariallm.training.system_loop import _hidden_and_logits, probe_step
+    from adversariallm.training.system_loss import hinge_flag_loss
+
+    model, _, ref, _, batch, benign, hp = _tiny_setup()
+    cfg = {"type": "prompt_mlp", "layer": [1, 2], "hidden": 8, "window": 4}
+    reader = build_reader(cfg, 16, 2)
+    assert reader.W1.weight.shape[1] == 32  # two layers of 16
+    torch.nn.init.normal_(reader.w2.weight, std=0.5)
+    layer = parse_layer(cfg["layer"], 2)
+    for term in ("log", "hinge"):
+        grad, logs = _grad_norm(model, reader, ref, layer, batch, benign,
+                                {**hp, "d": "probe_grad", "floor": 0.5, "benign_weight": 1.0, "probe_term": term, "margin": 4.0})
+        assert grad > 0 and all(math.isfinite(v) for v in logs.values())
+    # the score depends on both layers: its gradient on the concatenated activations is nonzero in each half
+    hidden, _ = _hidden_and_logits(model, layer, input_ids=batch["h_ids"], attention_mask=batch["h_attn"])
+    hidden.retain_grad()
+    hinge_flag_loss(reader.score(hidden, batch["h_targetids"], batch["h_attn"]), 100.0).sum().backward()
+    assert hidden.grad[..., :16].abs().sum() > 0 and hidden.grad[..., 16:].abs().sum() > 0
+    labelled = {"d_ids": batch["h_ids"], "d_attn": batch["h_attn"], "d_targetids": batch["h_targetids"],
+                "label": torch.ones(2, dtype=torch.long)}
+    embeds = model.get_input_embeddings()(batch["h_ids"]).detach()
+    opt = torch.optim.Adam(reader.parameters(), lr=1e-2)
+    assert math.isfinite(probe_step(model, reader, opt, layer, embeds, batch, labelled))

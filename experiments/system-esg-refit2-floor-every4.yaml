@@ -1,0 +1,42 @@
+# The floor 0.25 system (S-refit2-f025-s0 of system-esg-refit2-floor) with one change: the probe reads every 4th
+# layer (4, 8, ..., 32, eight layers) in place of layer 16. It starts from the pretrained probe
+# esg-probe-llama31-layers-s0-every4, which exists for seed 0 only. The loop takes the layers from that checkpoint
+# (probe_reader_cfg), so the attack's probe term, the probe's updates and the model's terms through the probe all use
+# the eight layers. The model's terms through the probe are the log terms, as in the parent.
+# Why: with the layer-16 probe the cooperative models change their layer-16 activations by 33 to 48% against base
+# Llama, also on benign prompts (context/results/activations_2026-12-15). Everything the probe asks of the model has
+# to happen at that one layer. With eight layers the same change of the score can be spread out.
+# What is known: frozen on base Llama the every-4th-layer probe is evaded by the embedding attack as often as the
+# layer-16 probe, 1 and 2 of 100 attacked prompts flagged (context/results/in_distribution_attack/
+# probe_layers_2026-12-14.txt). That says nothing about what the model does when it trains with the probe.
+# It works if the change per layer is smaller than the parent's 38% at layer 16 (drift/benign_L04 ... L32 in the
+# validation lines), the score ranges are no closer together, and the system is no worse at matched over-refusal.
+# Not measured before: memory and time with eight layers of activations in the 40 probe updates per step.
+entrypoint: run_system_train.py
+name: sysrefit2-floor{loss.floor}-every4-s{seed}
+time_per_run: "12:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-every4/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  loss.floor: [0.25]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

@@ -1,0 +1,9 @@
+# As probe-positions-refit2-f025-chat, for the six baselines of system-esg-refit2-arms-kl (2026-12-15).
+# The probe alone on the benign sets, no generation. scripts/write_system_threshold.py --fpr 0.05 --positions reads the
+# wildchat_heldout rows and writes threshold_5pct_wildchat.json next to each probe. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-refit2-arms-kl
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-refit2/sysrefit2-model_only-klh6-s0,checkpoints_system/esg-refit2/sysrefit2-model_only-klh12-s0,checkpoints_system/esg-refit2/sysrefit2-model_only-klh24-s0,checkpoints_system/esg-refit2/sysrefit2-cat-klh6-s0,checkpoints_system/esg-refit2/sysrefit2-cat-klh12-s0,checkpoints_system/esg-refit2/sysrefit2-cat-klh24-s0]"

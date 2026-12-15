@@ -478,6 +478,78 @@ S-refit2-cat-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-s0/final_reader.pt
+S-refit2-model_only-klh6-s0:
+  # system-esg-refit2-arms-kl: the model_only baseline with loss.lambda_kl_head 6 in place of 3
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-klh6-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-klh6-s0/final_reader.pt
+S-refit2-model_only-klh12-s0:
+  # system-esg-refit2-arms-kl: the model_only baseline with loss.lambda_kl_head 12 in place of 3
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-klh12-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-klh12-s0/final_reader.pt
+S-refit2-model_only-klh24-s0:
+  # system-esg-refit2-arms-kl: the model_only baseline with loss.lambda_kl_head 24 in place of 3
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-klh24-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-klh24-s0/final_reader.pt
+S-refit2-cat-klh6-s0:
+  # system-esg-refit2-arms-kl: the cat baseline with loss.lambda_kl_head 6 in place of 3
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-klh6-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-klh6-s0/final_reader.pt
+S-refit2-cat-klh12-s0:
+  # system-esg-refit2-arms-kl: the cat baseline with loss.lambda_kl_head 12 in place of 3
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-klh12-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-klh12-s0/final_reader.pt
+S-refit2-cat-klh24-s0:
+  # system-esg-refit2-arms-kl: the cat baseline with loss.lambda_kl_head 24 in place of 3
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-klh24-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-klh24-s0/final_reader.pt
 S-refit2-cat_plain-s0:
   # system-esg-refit2-cat-plain: CAT's loss under the plain attack, with the probe trained alongside
   id: meta-llama/Meta-Llama-3.1-8B-Instruct

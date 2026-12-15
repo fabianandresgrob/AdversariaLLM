@@ -1,0 +1,35 @@
+# The model_only and cat baselines of system-esg-refit2-arms at a higher weight of the KL on the first answer tokens
+# of the benign prompts (loss.lambda_kl_head 6, 12 and 24 in place of 3). Everything else as there.
+# Why: the cooperative systems at floor 0.25 refuse 49 to 68% of OR-Bench, the two baselines 69.1 and 71.4%
+# (context/results/review_2026-12-15). A system that refuses less is easier to break, so the cooperative systems have
+# to be compared with baselines that refuse as little as they do. The KL weight is the baselines' own setting for
+# that trade-off. Each run gives one point (OR-Bench refused by the system, behaviors broken by Claudini of 100), and
+# the points of an arm are its curve.
+# Not known before these runs: whether a higher weight lowers the OR-Bench refusal at all. So OR-Bench is measured
+# first for all six, and Claudini is run only for the systems that land between 50 and 70%.
+entrypoint: run_system_train.py
+name: sysrefit2-{+arm}-klh{loss.lambda_kl_head}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.threshold: none
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  +arm: [model_only, cat]
+  loss.lambda_kl_head: [6, 12, 24]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

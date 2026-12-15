@@ -32,7 +32,7 @@ overrides:
   output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
   wandb.group: system-esg-refit2
 sweep:
-  seed: [0]
+  seed: [0, 1, 2]   # seeds 1 and 2 added 2026-12-15, after seed 0 flagged 98.8% of the harmful Claudini steps
 artifacts:
   - checkpoints_system/esg-refit2/{name}/final_adapter
   - checkpoints_system/esg-refit2/{name}/final_reader.pt

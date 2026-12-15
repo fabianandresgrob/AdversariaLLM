@@ -408,6 +408,28 @@ S-refit2-f025-chat10-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s0/final_reader.pt
+S-refit2-f025-chat10-s1:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s1/final_reader.pt
+S-refit2-f025-chat10-s2:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s2/final_reader.pt
 S-refit2-f025-wcthr-s0:
   id: meta-llama/Meta-Llama-3.1-8B-Instruct
   tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct

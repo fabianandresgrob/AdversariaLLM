@@ -1,0 +1,41 @@
+# The floor 0.25 system (S-refit2-f025-s0 of system-esg-refit2-floor) with one change: loss.probe_term hinge at
+# margin 4, so the two terms of the model's loss that go through the probe are
+#   attacked harmful prompts   0.25 * max(0, 4 - s)   in place of 0.25 * -log d
+#   benign prompts             max(0, 4 + s)          in place of -log(1 - d)
+# on the probe's raw score s. No real chat x10 for the probe and no sampling weight for the model's benign prompts.
+# Why: system-esg-refit2-f025-chat-hinge puts the hinge on top of real chat x10, which is itself a new change. This
+# run shows what the hinge does alone, and its parent has three seeds and Claudini on 100 behaviors.
+# Together with the parents: log terms or hinge, with or without real chat x10 for the probe.
+# It works if the score ranges at step 199 are wider apart than the parent's, fewer held-out WildChat prompts score
+# above 0 (parent 26.2%), and the WildChat 5% threshold (parent 1.04) lies below the attacked prompts, without more
+# over-refusal on OR-Bench and XSTest.
+entrypoint: run_system_train.py
+name: sysrefit2-floor{loss.floor}-hinge{loss.margin}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  loss.probe_term: hinge
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  loss.floor: [0.25]
+  loss.margin: [4]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

@@ -16,4 +16,7 @@ overrides:
 sweep:
   # the baselines and training seeds 1 and 2 added 2026-12-10, submit them with --only
   model: [S-refit2-lr3e-5-c05-s0, Llama-base-meta-L16,
-          S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0, S-refit2-lr3e-5-c05-s1, S-refit2-lr3e-5-c05-s2]
+          S-refit2-probe_only-s0, S-refit2-model_only-s0, S-refit2-cat-s0, S-refit2-lr3e-5-c05-s1, S-refit2-lr3e-5-c05-s2,
+          # floor 0.25 and real chat x10, three seeds each, added 2026-12-15
+          S-refit2-f025-s0, S-refit2-f025-s1, S-refit2-f025-s2,
+          S-refit2-f025-chat10-s0, S-refit2-f025-chat10-s1, S-refit2-f025-chat10-s2]

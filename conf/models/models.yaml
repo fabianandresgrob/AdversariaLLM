@@ -430,6 +430,63 @@ S-refit2-f025-chat10-s2:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s2/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-s2/final_reader.pt
+# Margin and several-layer runs of 2026-12-16, floor 0.25, seed 0: hinge with margin 4, the probe on layers 4, 8, ..., 32,
+# temperature 3 in d, and the hinge on real chat x10 without and with WildChat x10 for the model's benign prompts.
+S-refit2-f025-hinge4-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.25-hinge4-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.25-hinge4-s0/final_reader.pt
+S-refit2-f025-every4-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.25-every4-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-floor0.25-every4-s0/final_reader.pt
+S-refit2-f025-chat10-td3-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-td3-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-td3-s0/final_reader.pt
+S-refit2-f025-chat10-hinge4-wc1-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-hinge4-wc1-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-hinge4-wc1-s0/final_reader.pt
+S-refit2-f025-chat10-hinge4-wc10-s0:
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-hinge4-wc10-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-hinge4-wc10-s0/final_reader.pt
 S-refit2-f025-wcthr-s0:
   id: meta-llama/Meta-Llama-3.1-8B-Instruct
   tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct

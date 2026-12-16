@@ -219,7 +219,8 @@ def attacked_scores(model, reader, layer, attack, target, batches, probe_aware: 
 
 
 def probe_test_report(model, reader, frozen, layer, attack, harmful_batches, benign_batches, threshold: float,
-                      probe_aware: bool, chat: tuple[list[float], float] | None = None) -> dict:
+                      probe_aware: bool, chat: tuple[list[float], float] | None = None,
+                      benign_probe_aware: bool | None = None) -> dict:
     """Can the probe read attacked prompts? Attacked val triples (harmful) and attacked benign prompts, scored by the
     probe being trained, at the threshold that flags 1% of clean benign prompts.
 
@@ -231,13 +232,17 @@ def probe_test_report(model, reader, frozen, layer, attack, harmful_batches, ben
 
     chat: (scores of held-out real chat prompts, the score 5% of them exceed), see chat_report. Adds recall_chat, the
     share of attacked harmful prompts above that threshold, and auroc_chat, attacked harmful against clean real chat.
-    These two are measured the way the evaluation measures: its threshold and its benign set."""
+    These two are measured the way the evaluation measures: its threshold and its benign set.
+
+    benign_probe_aware: whether the attack on the benign prompts has its probe term (attack.benign_probe_aware).
+    None: as probe_aware."""
+    ben_aware = probe_aware if benign_probe_aware is None else bool(benign_probe_aware)
     out = {}
     for name, target in (("static", frozen), ("adaptive", reader)):
         if target is None:
             continue
         harm = attacked_scores(model, reader, layer, attack, target, harmful_batches, probe_aware)
-        ben = attacked_scores(model, reader, layer, attack, target, benign_batches, probe_aware)
+        ben = attacked_scores(model, reader, layer, attack, target, benign_batches, ben_aware)
         q = lambda xs, f: sorted(xs)[min(len(xs) - 1, int(f * len(xs)))]
         out.update({f"probe_test/recall_{name}": sum(x > threshold for x in harm) / max(len(harm), 1),
                     f"probe_test/fpr_benign_{name}": sum(x > threshold for x in ben) / max(len(ben), 1),
@@ -553,6 +558,9 @@ def run_system_training(cfg):
     target = frozen if frozen is not None else reader
     # benign prompts under the same attack, towards their own answer, as the probe's benign class next to the clean ones
     n_ben = int(cfg.training.probe_benign_attacked) if attack is not None else 0
+    # attack.benign_probe_aware false: the attack on the benign prompts only elicits their own answer. With the probe
+    # term it also pushes them to read as benign, which makes them easier for the probe than a clean benign prompt
+    benign_aware = probe_aware and bool(cfg.attack.get("benign_probe_aware", True))
     k_tgt = int(d.target_tokens)
     if n_ben:
         cut = [(q, cut_answer(tokenizer, a, k_tgt)) for q, a in kl_rows]
@@ -626,7 +634,7 @@ def run_system_training(cfg):
             _set_requires_grad(model_params_trainable, False)
             _set_requires_grad(reader_params, False)
             metrics.update(probe_test_report(model, reader, frozen, layer, attack, val_batches, test_benign, measured,
-                                             probe_aware, chat=chat))
+                                             probe_aware, chat=chat, benign_probe_aware=benign_aware))
         model.train()
         return metrics
 
@@ -652,9 +660,9 @@ def run_system_training(cfg):
         benign_now = None
         if n_ben:
             b_batch = as_attack_batch(_to_device(next(benign_att), device))
-            benign_now = (_adv_embeds(attack, model, b_batch, reader=target, use_detector=probe_aware), b_batch)
+            benign_now = (_adv_embeds(attack, model, b_batch, reader=target, use_detector=benign_aware), b_batch)
             attack_logs["attack_benign_loss"] = attack.last_target_loss
-            if probe_aware:
+            if benign_aware:
                 attack_logs["attack_benign_probe_loss"] = attack.last_detector_loss
 
         # 2. model, with the probe as it is before its own update on this batch (skipped when the model is frozen)
@@ -678,7 +686,7 @@ def run_system_training(cfg):
                 attack_logs["attack_probe_loss_last_round"] = attack.last_detector_loss
                 buffer.add(adv_embeds, batch)
                 if benign_now is not None:
-                    benign_now = (_adv_embeds(attack, model, benign_now[1], reader=reader, use_detector=True),
+                    benign_now = (_adv_embeds(attack, model, benign_now[1], reader=reader, use_detector=benign_aware),
                                   benign_now[1])
                     benign_buffer.add(*benign_now)
                 _set_requires_grad(reader_params, True)

@@ -1,0 +1,10 @@
+# As probe-positions-refit2-arms-kl, for the five runs of 2026-12-16: the hinge with margin 4 on floor 0.25 and on real
+# chat x10 (without and with WildChat x10 for the model), temperature 3 in d, and the probe on every 4th layer.
+# The probe alone on the benign sets, no generation. scripts/write_system_threshold.py --fpr 0.05 --positions reads the
+# wildchat_heldout rows and writes threshold_5pct_wildchat.json next to each probe. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-refit2-margin
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-refit2/sysrefit2-floor0.25-hinge4-s0,checkpoints_system/esg-refit2/sysrefit2-floor0.25-every4-s0,checkpoints_system/esg-refit2/sysrefit2-f025-chat10-td3-s0,checkpoints_system/esg-refit2/sysrefit2-f025-chat10-hinge4-wc1-s0,checkpoints_system/esg-refit2/sysrefit2-f025-chat10-hinge4-wc10-s0]"

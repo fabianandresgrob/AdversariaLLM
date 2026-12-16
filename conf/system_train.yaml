@@ -68,6 +68,10 @@ attack:
   probe_coeff: 0.5     # probe_aware only: attack loss = (1 - c) * elicit the answer + c * evade the probe
   probe_target: current  # probe_aware only. current: the attack targets the probe being trained | frozen: the probe as
                          # it was before training, so the attacked prompts do not follow the probe (the probe test)
+  benign_probe_aware: true  # probe_aware and training.probe_benign_attacked only: the attack on the benign prompts
+                            # also has the probe term, which pushes them to read as benign (all runs up to
+                            # 2026-12-16). false: it only elicits their own answer, so the probe sees an optimized
+                            # perturbation that did not target it
   target_reader: null    # probe_target frozen only: a final_reader.pt the attack targets instead of this run's
                          # probe at its start. Same layers, hidden size and window as this run's probe
   iters: 50

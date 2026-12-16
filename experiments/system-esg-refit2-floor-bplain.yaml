@@ -1,0 +1,40 @@
+# The floor 0.25 system (S-refit2-f025-s0 of system-esg-refit2-floor) with one change: the attack on the probe's benign
+# prompts has no probe term (attack.benign_probe_aware false). It still elicits each prompt's own answer, so the probe
+# sees benign prompts under an optimized perturbation, but not one that was pushed to read as benign.
+# Why: in every run so far the benign prompts went through the same attack as the harmful ones, probe term included
+# (adversariallm/training/_embedding_attack_core.py, calc_loss). That makes them easier than a clean benign prompt
+# and biases the validation's attacked-benign numbers (fpr_benign 0% in every run). The measured shift is small:
+# attacked Alpaca -2.03 to -2.09 against clean Alpaca -1.85 to -1.95 on the floor 0.5 probes.
+# This run is also the first with real chat in the validation (training.val_chat_source, commit 1527b9c), so it is the
+# reference for later runs: chat/threshold, chat/above_zero and probe_test/recall_chat_adaptive over the 200 steps.
+# What to look at: whether chat/threshold rises during training as in sysrefit2-f025-wcthr-s0 (-0.66 to 0.89), and
+# probe_test/fpr_benign_adaptive, which is now an honest number.
+entrypoint: run_system_train.py
+name: sysrefit2-floor{loss.floor}-bplain-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.benign_weight: 1.0
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  attack.benign_probe_aware: false
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  loss.floor: [0.25]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

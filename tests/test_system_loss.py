@@ -405,6 +405,16 @@ def test_probe_test_reads_attacked_harmful_and_attacked_benign_prompts():
     assert auroc([2.0, 3.0], [1.0, 0.0]) == 1.0 and auroc([1.0], [1.0]) == 0.5 and auroc([0.0], [1.0]) == 0.0
     assert not any("chat" in k for k in out)  # without real chat scores the report is as before
 
+    # attack.benign_probe_aware false: the benign prompts are attacked without the probe term, the harmful ones with it
+    seen = []
+    real = attack.attack
+    attack.attack = lambda m, b_, detector=None, use_detector=False: (seen.append(use_detector), real(m, b_, detector=detector, use_detector=use_detector))[1]
+    probe_test_report(model, reader, None, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True)
+    probe_test_report(model, reader, None, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True,
+                      benign_probe_aware=False)
+    attack.attack = real
+    assert seen == [True, True, True, False]
+
     # with held-out real chat: recall at its threshold and the AUROC against it, next to the Alpaca numbers
     chat_scores = prompt_scores(model, reader, layer, [labelled])
     assert len(chat_scores) == 2

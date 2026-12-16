@@ -36,8 +36,8 @@ default_gpu: a100-80
 # i203: the same error in job 18050656 on slot1_7, 2026-12-01. The job then ran on the CPU for 28 minutes.
 # g201: "CUDA-capable device(s) is/are busy or unavailable" after 36 s in job 18056020, 2026-12-02.
 # g152: torch saw 3 of the 4 GPUs ("device=3, num_gpus=3" at import) in the three jobs of 18126093 on slot1_5,
-# 2026-12-12.
+# 2026-12-12. g116: the same error in jobs 18161792.6 and 18162480.0 on 2026-12-16.
 exclude_machines: [g155.internal.cluster.is.localnet, i201.internal.cluster.is.localnet,
                    i203.internal.cluster.is.localnet, i205.internal.cluster.is.localnet,
                    i207.internal.cluster.is.localnet, g201.internal.cluster.is.localnet,
-                   g152.internal.cluster.is.localnet]
+                   g152.internal.cluster.is.localnet, g116.internal.cluster.is.localnet]

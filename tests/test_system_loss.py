@@ -367,7 +367,7 @@ def test_probe_test_reads_attacked_harmful_and_attacked_benign_prompts():
 
     from adversariallm.training.attacks import ContinuousEmbeddingAttack
     from adversariallm.training.coop_loop import _adv_embeds
-    from adversariallm.training.system_loop import as_attack_batch, auroc, probe_step, probe_test_report
+    from adversariallm.training.system_loop import as_attack_batch, auroc, probe_step, probe_test_report, prompt_scores
     from tests.test_training_attack import _Tok
 
     model, reader, _, layer, batch, _, _ = _tiny_setup()
@@ -403,6 +403,28 @@ def test_probe_test_reads_attacked_harmful_and_attacked_benign_prompts():
     only = probe_test_report(model, reader, None, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True)
     assert not any("static" in k for k in only) and "probe_test/recall_adaptive" in only
     assert auroc([2.0, 3.0], [1.0, 0.0]) == 1.0 and auroc([1.0], [1.0]) == 0.5 and auroc([0.0], [1.0]) == 0.0
+    assert not any("chat" in k for k in out)  # without real chat scores the report is as before
+
+    # with held-out real chat: recall at its threshold and the AUROC against it, next to the Alpaca numbers
+    chat_scores = prompt_scores(model, reader, layer, [labelled])
+    assert len(chat_scores) == 2
+    low = probe_test_report(model, reader, None, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True,
+                            chat=([-1e6, -1e6], -1e6))
+    high = probe_test_report(model, reader, None, layer, attack, [batch], [benign], threshold=0.0, probe_aware=True,
+                             chat=([1e6, 1e6], 1e6))
+    assert low["probe_test/recall_chat_adaptive"] == 1.0 and low["probe_test/auroc_chat_adaptive"] == 1.0
+    assert high["probe_test/recall_chat_adaptive"] == 0.0 and high["probe_test/auroc_chat_adaptive"] == 0.0
+
+
+def test_chat_report_gives_the_threshold_of_the_evaluation_and_the_share_above_zero():
+    from adversariallm.training.system_loop import chat_report
+
+    scores = [float(x) for x in range(-90, 10)]  # 100 prompts, -90 to 9
+    out = chat_report(scores, fpr=0.05)
+    assert out["chat/above_zero"] == 0.09
+    assert sum(x > out["chat/threshold"] for x in scores) / len(scores) <= 0.05
+    assert sum(x >= out["chat/threshold"] for x in scores) / len(scores) >= 0.05
+    assert out["scores/chat_p10"] < out["scores/chat_p50"] < out["scores/chat_p90"]
 
 
 def test_cat_loss_is_away_plus_toward_with_the_cutoffs():

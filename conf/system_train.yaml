@@ -127,6 +127,12 @@ training:
   val_new_tokens: 32
   drift_batches: 8         # batches of val triples and of Alpaca prompts for the activation drift and probe scores
   val_attack_tokens: 96
+  val_chat_source: wildchat_train  # data.probe_source esg only: the val rows of this source of data.probe_prompts are
+                                   # scored at every validation (scores/chat_*, chat/threshold, chat/above_zero), and
+                                   # the attacked val triples are measured against them (probe_test/recall_chat_*,
+                                   # probe_test/auroc_chat_*). The evaluation sets its threshold on real chat, the
+                                   # other validation numbers use Alpaca. null: off
+  val_chat_fpr: 0.05               # the share of those prompts above chat/threshold, as in the evaluation
 
 output:
   checkpoint_path: ${root_dir}/checkpoints_system

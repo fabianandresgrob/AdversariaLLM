@@ -1,0 +1,50 @@
+# The probe on every 4th layer (sysrefit2-floor0.25-every4-s0) combined with the changes that helped the layer-16
+# systems. Three runs, each adds one thing to the one before:
+#   every4-chat10-wc1          the probe's labelled prompts draw wildchat_train 10 times as often (real chat x10, the
+#                              best-supported change: three layer-16 seeds, Claudini 10 to 12 systems broken of 100
+#                              against 17 to 24, WildChat above 0 at 12.8% against 26 to 28%)
+#   every4-chat10-wc10         the model's benign batch also draws wildchat_train 10 times as often
+#   every4-chat10-wc10-hinge4  and the model's term through the probe is the hinge with margin 4
+# The third is the eight-layer version of sysrefit2-f025-chat10-hinge4-wc10-s0, the first cooperative system that
+# kept real chat low (2.8% of held-out WildChat above 0, threshold -0.67, OR-Bench 63.7%, XSTest 5.2%, one seed).
+# The second separates the hinge from the WildChat data for the model. Its layer-16 version is in
+# system-esg-refit2-f025-chat-wc.
+# What is known about the eight-layer probe: one seed without real chat x10, OR-Bench 58.2% and XSTest 6.4% at the
+# WildChat 5% threshold (parent 49.2% and 6.8%), 19.0% of WildChat above 0, change per layer 19 to 79% on benign
+# prompts. Its Claudini result was not in when this file was written.
+# The pretrained probe esg-probe-llama31-layers-s0-every4 exists for seed 0 only. The margin of 4 was chosen on the
+# scores of the layer-16 probe and is not tuned for this one.
+# The attack on the probe's benign prompts keeps its probe term (attack.benign_probe_aware true, the default), so
+# that each run differs from its evaluated parent only in what its name says.
+# What to look at during training: chat/threshold and chat/above_zero (held-out WildChat, new since 1527b9c),
+# probe_test/recall_chat_adaptive, and drift/benign_L04 ... L32.
+entrypoint: run_system_train.py
+name: sysrefit2-f025-every4-chat10-wc{+data.kl_source_weights.wildchat_train}-s{seed}
+time_per_run: "12:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-every4/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.floor: 0.25
+  loss.benign_weight: 1.0
+  +data.probe_source_weights.wildchat_train: 10   # + because the key is new in the empty dict of the config
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  +data.kl_source_weights.wildchat_train: [1, 10]   # 1 is the file as it is
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

@@ -1,0 +1,35 @@
+# The layer-16 run that separates the hinge from the WildChat data for the model: sysrefit2-f025-chat10-hinge4-wc10-s0
+# without the hinge, so real chat x10 for the probe, wildchat_train x10 for the model's benign batch and the log
+# terms through the probe. Why: the hinge alone failed on both parents (OR-Bench 72.1% and 66.3%), and the run with
+# both changes kept real chat low (2.8% of held-out WildChat above 0). If this run does the same, the WildChat data
+# for the model is what helped.
+entrypoint: run_system_train.py
+name: sysrefit2-f025-chat10-wc{+data.kl_source_weights.wildchat_train}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.floor: 0.25
+  loss.benign_weight: 1.0
+  +data.probe_source_weights.wildchat_train: 10   # + because the key is new in the empty dict of the config
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  +data.kl_source_weights.wildchat_train: [10]   # 1 is the file as it is
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

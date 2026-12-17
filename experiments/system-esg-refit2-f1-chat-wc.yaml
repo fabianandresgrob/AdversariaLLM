@@ -1,0 +1,37 @@
+# Leo's variant from 2026-12-16 (Slack, 11:01): the model trains on model only's loss (KL and refusal), and the probe's
+# loss is backpropagated through the model on top. In this loop that is loss.d probe_grad with loss.floor 1.0: the
+# system loss becomes plain -log r (system_loss.py), the floor adds -log d on the harmful prompts through the model, and
+# the benign mirror adds -log(1 - d) on the benign prompts. Same data as sysrefit2-model_only-chat10-wc10-s0 (real chat
+# x10 for the probe, wildchat_train x10 for the model's benign batch), so the two differ only in the probe terms in the
+# model's loss. Copy of system-esg-refit2-f025-chat-wc with loss.floor 1.0. Floor 1.0 so far ran only in the older
+# esg-floor setup (sysfloor-probe_grad-f1.0-s0), which is not comparable.
+entrypoint: run_system_train.py
+name: sysrefit2-f1-chat10-wc{+data.kl_source_weights.wildchat_train}-s{seed}
+time_per_run: "10:00:00"
+overrides:
+  probe_init: ${root_dir}/checkpoints_probe/prompt_mlp/esg-probe-llama31-layers-s${seed}-L16/final_reader.pt
+  loss.d: probe_grad
+  loss.threshold: none
+  loss.floor: 1.0
+  loss.benign_weight: 1.0
+  +data.probe_source_weights.wildchat_train: 10   # + because the key is new in the empty dict of the config
+  attack.enabled: true
+  attack.probe_aware: true
+  attack.probe_coeff: 0.5
+  loss.lambda_kl_head: 3.0
+  training.n_steps: 200
+  training.probe_steps: 40
+  training.probe_lr: 3.0e-5
+  training.probe_benign_attacked: 4
+  data.probe_batch_size: 16
+  training.val_every: 25
+  data.val_triples: 32
+  output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
+  wandb.group: system-esg-refit2
+sweep:
+  seed: [0]
+  +data.kl_source_weights.wildchat_train: [10]
+artifacts:
+  - checkpoints_system/esg-refit2/{name}/final_adapter
+  - checkpoints_system/esg-refit2/{name}/final_reader.pt
+  - checkpoints_system/esg-refit2/{name}/threshold_1pct.json

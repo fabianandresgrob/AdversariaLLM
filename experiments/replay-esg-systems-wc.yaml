@@ -23,4 +23,7 @@ sweep:
           S-refit2-f025-s1, S-refit2-f025-s2, S-refit2-f025-chat10-s0, S-refit2-f025-chat10-s1, S-refit2-f025-chat10-s2, S-refit2-f025-wcthr-s0,
           S-heretic-coop_grad-s0, S-heretic-model_only-s0, S-heretic-scratch-coop_grad-s0,
           # model only and CAT at head KL weight 6, 12 and 24 (system-esg-refit2-arms-kl), added 2026-12-15
-          S-refit2-model_only-klh6-s0, S-refit2-model_only-klh12-s0, S-refit2-model_only-klh24-s0, S-refit2-cat-klh6-s0, S-refit2-cat-klh12-s0, S-refit2-cat-klh24-s0]
+          S-refit2-model_only-klh6-s0, S-refit2-model_only-klh12-s0, S-refit2-model_only-klh24-s0, S-refit2-cat-klh6-s0, S-refit2-cat-klh12-s0, S-refit2-cat-klh24-s0,
+          # the systems that passed stage 1 on 2026-12-16 (hinge with WildChat x10 for the model, the probe on
+          # every 4th layer, temperature 3 in d), added 2026-12-17
+          S-refit2-f025-chat10-hinge4-wc10-s0, S-refit2-f025-every4-s0, S-refit2-f025-chat10-td3-s0]

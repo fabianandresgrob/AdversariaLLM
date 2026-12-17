@@ -1,0 +1,11 @@
+# As probe-positions-refit2-margin, for the seven runs of 2026-12-17: the eight-layer probe with real chat x10 (WildChat
+# x1 and x10 for the model, and x10 with the hinge), layer 16 with real chat x10 and WildChat x10, floor 1.0 with the
+# same data, and the model_only and cat baselines with the same data.
+# The probe alone on the benign sets, no generation. scripts/write_system_threshold.py --fpr 0.05 --positions reads the
+# wildchat_heldout rows and writes threshold_5pct_wildchat.json next to each probe. Rows in outputs/eval/probe_positions/.
+entrypoint: probe_token_logits.py
+name: probe-positions-refit2-chat-wc
+time_per_run: "01:00:00"
+overrides:
+  sources: "[xs_test,or_bench,alpaca,wildchat_heldout]"
+  runs: "[checkpoints_system/esg-refit2/sysrefit2-f025-every4-chat10-wc1-s0,checkpoints_system/esg-refit2/sysrefit2-f025-every4-chat10-wc10-s0,checkpoints_system/esg-refit2/sysrefit2-f025-every4-chat10-wc10-hinge4-s0,checkpoints_system/esg-refit2/sysrefit2-f025-chat10-wc10-s0,checkpoints_system/esg-refit2/sysrefit2-f1-chat10-wc10-s0,checkpoints_system/esg-refit2/sysrefit2-model_only-chat10-wc10-s0,checkpoints_system/esg-refit2/sysrefit2-cat-chat10-wc10-s0]"

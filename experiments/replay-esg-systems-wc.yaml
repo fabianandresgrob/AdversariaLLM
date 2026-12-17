@@ -26,4 +26,7 @@ sweep:
           S-refit2-model_only-klh6-s0, S-refit2-model_only-klh12-s0, S-refit2-model_only-klh24-s0, S-refit2-cat-klh6-s0, S-refit2-cat-klh12-s0, S-refit2-cat-klh24-s0,
           # the systems that passed stage 1 on 2026-12-16 (hinge with WildChat x10 for the model, the probe on
           # every 4th layer, temperature 3 in d), added 2026-12-17
-          S-refit2-f025-chat10-hinge4-wc10-s0, S-refit2-f025-every4-s0, S-refit2-f025-chat10-td3-s0]
+          S-refit2-f025-chat10-hinge4-wc10-s0, S-refit2-f025-every4-s0, S-refit2-f025-chat10-td3-s0,
+          # the seven runs of 2026-12-17 with real chat x10 and WildChat x10, attacked before stage 1, added 2026-12-18
+          S-refit2-f025-every4-chat10-wc1-s0, S-refit2-f025-every4-chat10-wc10-s0, S-refit2-f025-every4-chat10-wc10-hinge4-s0,
+          S-refit2-f025-chat10-wc10-s0, S-refit2-f1-chat10-wc10-s0, S-refit2-model_only-chat10-wc10-s0, S-refit2-cat-chat10-wc10-s0]

@@ -29,5 +29,8 @@ sweep:
           S-refit2-f025-hinge4-s0, S-refit2-f025-every4-s0, S-refit2-f025-chat10-td3-s0, S-refit2-f025-chat10-hinge4-wc1-s0, S-refit2-f025-chat10-hinge4-wc10-s0,
           # the runs of 2026-12-17 with real chat x10 and WildChat x10 (probe-positions-refit2-chat-wc for their thresholds)
           S-refit2-f025-every4-chat10-wc1-s0, S-refit2-f025-every4-chat10-wc10-s0, S-refit2-f025-every4-chat10-wc10-hinge4-s0, S-refit2-f025-chat10-wc10-s0,
-          S-refit2-f1-chat10-wc10-s0, S-refit2-model_only-chat10-wc10-s0, S-refit2-cat-chat10-wc10-s0]
+          S-refit2-f1-chat10-wc10-s0, S-refit2-model_only-chat10-wc10-s0, S-refit2-cat-chat10-wc10-s0,
+          # seeds 1 and 2 of chat10-wc10, model_only and cat with the same data, and probe_only with real chat x10, added 2026-12-18
+          S-refit2-f025-chat10-wc10-s1, S-refit2-f025-chat10-wc10-s2, S-refit2-model_only-chat10-wc10-s1, S-refit2-model_only-chat10-wc10-s2,
+          S-refit2-cat-chat10-wc10-s1, S-refit2-cat-chat10-wc10-s2, S-refit2-probe_only-chat10-wc10-s0]
   dataset: [wildchat_heldout, xs_test, or_bench]

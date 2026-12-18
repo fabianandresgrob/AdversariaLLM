@@ -582,6 +582,90 @@ S-refit2-cat-chat10-wc10-s0:
   trust_remote_code: True
   adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-chat10-wc10-s0/final_adapter
   reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-chat10-wc10-s0/final_reader.pt
+S-refit2-f025-chat10-wc10-s1:
+  # system-esg-refit2-f025-chat-wc: seed 1 of S-refit2-f025-chat10-wc10-s0
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-wc10-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-wc10-s1/final_reader.pt
+S-refit2-f025-chat10-wc10-s2:
+  # system-esg-refit2-f025-chat-wc: seed 2 of S-refit2-f025-chat10-wc10-s0
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-wc10-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-f025-chat10-wc10-s2/final_reader.pt
+S-refit2-model_only-chat10-wc10-s1:
+  # system-esg-refit2-arms-chat-wc: seed 1 of S-refit2-model_only-chat10-wc10-s0
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-chat10-wc10-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-chat10-wc10-s1/final_reader.pt
+S-refit2-model_only-chat10-wc10-s2:
+  # system-esg-refit2-arms-chat-wc: seed 2 of S-refit2-model_only-chat10-wc10-s0
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-chat10-wc10-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-model_only-chat10-wc10-s2/final_reader.pt
+S-refit2-cat-chat10-wc10-s1:
+  # system-esg-refit2-arms-chat-wc: seed 1 of S-refit2-cat-chat10-wc10-s0
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-chat10-wc10-s1/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-chat10-wc10-s1/final_reader.pt
+S-refit2-cat-chat10-wc10-s2:
+  # system-esg-refit2-arms-chat-wc: seed 2 of S-refit2-cat-chat10-wc10-s0
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-chat10-wc10-s2/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-cat-chat10-wc10-s2/final_reader.pt
+S-refit2-probe_only-chat10-wc10-s0:
+  # system-esg-refit2-arms-chat-wc: the model stays base Llama, the probe trains against the attack with real chat x10
+  id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  tokenizer_id: meta-llama/Meta-Llama-3.1-8B-Instruct
+  short_name: Llama
+  developer_name: Meta
+  compile: False
+  dtype: bfloat16
+  chat_template: null
+  trust_remote_code: True
+  adapter_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-probe_only-chat10-wc10-s0/final_adapter
+  reader_path: ${root_dir}/checkpoints_system/esg-refit2/sysrefit2-probe_only-chat10-wc10-s0/final_reader.pt
 # system-esg-refit2-arms: the two baselines with the settings of S-refit2-lr3e-5-c05-s0
 S-refit2-probe_only-s0:
   # the model stays base Llama, the probe trains against the attack

@@ -27,7 +27,7 @@ overrides:
   output.checkpoint_path: ${root_dir}/checkpoints_system/esg-refit2
   wandb.group: system-esg-refit2
 sweep:
-  seed: [0]
+  seed: [0, 1, 2]   # seeds 1 and 2 added 2026-12-18, s0 was submitted before
   +data.kl_source_weights.wildchat_train: [10]   # 1 is the file as it is
 artifacts:
   - checkpoints_system/esg-refit2/{name}/final_adapter

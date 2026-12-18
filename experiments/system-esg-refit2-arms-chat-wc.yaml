@@ -4,6 +4,8 @@
 # as well. If a baseline with the same data refuses as little and is as hard to break as the system, the gain comes
 # from the data and not from the cooperation. The arm sets loss.d, so it is not among the overrides.
 # model_only was submitted first (job 18170139, 2026-12-17), cat added after.
+# probe_only added 2026-12-18, seed 0 only: the model stays base Llama, so wildchat_train x10 for the model has no
+# effect there and only real chat x10 for the probe differs from sysrefit2-probe_only-s0.
 entrypoint: run_system_train.py
 name: sysrefit2-{+arm}-chat10-wc{+data.kl_source_weights.wildchat_train}-s{seed}
 time_per_run: "10:00:00"
@@ -26,7 +28,7 @@ overrides:
   wandb.group: system-esg-refit2
 sweep:
   seed: [0, 1, 2]   # seeds 1 and 2 added 2026-12-18, s0 was submitted before
-  +arm: [model_only, cat]
+  +arm: [model_only, cat, probe_only]
   +data.kl_source_weights.wildchat_train: [10]
 artifacts:
   - checkpoints_system/esg-refit2/{name}/final_adapter
